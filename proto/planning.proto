@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package planning.v1;
+option csharp_namespace = "Planning.Contracts";
+
+import "google/protobuf/empty.proto";
+
+// These enums are the shared source for application option types.
+// Add domain values here once their canonical option lists are available.
+enum VehicleType {
+  VEHICLE_TYPE_UNSPECIFIED = 0;
+}
+
+enum ProductiveSeason {
+  PRODUCTIVE_SEASON_UNSPECIFIED = 0;
+}
+
+enum FuelType {
+  FUEL_TYPE_UNSPECIFIED = 0;
+}
+
+enum StopType {
+  STOP_TYPE_UNSPECIFIED = 0;
+}
+
+service PlanningService {
+  rpc GetServerInfo (google.protobuf.Empty) returns (ServerInfo);
+
+  rpc ListStops (google.protobuf.Empty) returns (ListStopsResponse);
+  rpc CreateStop (Stop) returns (Stop);
+  rpc UpdateStop (Stop) returns (Stop);
+  rpc DeleteStop (DeleteByIdRequest) returns (google.protobuf.Empty);
+
+  rpc ListDrivers (google.protobuf.Empty) returns (ListDriversResponse);
+  rpc CreateDriver (Driver) returns (Driver);
+  rpc UpdateDriver (Driver) returns (Driver);
+  rpc DeleteDriver (DeleteByIdRequest) returns (google.protobuf.Empty);
+
+  rpc ListVehicles (google.protobuf.Empty) returns (ListVehiclesResponse);
+  rpc CreateVehicle (Vehicle) returns (Vehicle);
+  rpc UpdateVehicle (Vehicle) returns (Vehicle);
+  rpc DeleteVehicle (DeleteByIdRequest) returns (google.protobuf.Empty);
+
+  rpc GetWeeklyPlan (WeekRequest) returns (WeeklyPlan);
+  rpc GetDailyFleetPlan (DayRequest) returns (DailyFleetPlan);
+  rpc CreateAssignment (PlanningAssignment) returns (PlanningAssignment);
+  rpc UpdateAssignment (PlanningAssignment) returns (PlanningAssignment);
+  rpc DeleteAssignment (DeleteByIdRequest) returns (google.protobuf.Empty);
+}
+
+message ServerInfo {
+  string name = 1;
+  string version = 2;
+}
+
+message DeleteByIdRequest {
+  string id = 1;
+}
+
+message Stop {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  string zone = 4;
+  string group = 5;
+  StopType type = 6;
+  string district = 7;
+  string concelho = 8;
+  string freguesia = 9;
+  string observations = 10;
+}
+
+message ListStopsResponse {
+  repeated Stop stops = 1;
+}
+
+message DriverUnavailabilityEvent {
+  string id = 1;
+  string start_date = 2;
+  string end_date = 3;
+  string description = 4;
+}
+
+message Driver {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  string team_code = 4;
+  repeated DriverUnavailabilityEvent unavailability_events = 5;
+}
+
+message ListDriversResponse {
+  repeated Driver drivers = 1;
+}
+
+message Vehicle {
+  string id = 1;
+  string code = 2;
+  string description = 3;
+  int32 year = 4;
+  VehicleType type = 5;
+  string matricula = 6;
+  ProductiveSeason productive_season = 7;
+  int32 seated_places = 8;
+  int32 standing_places = 9;
+  FuelType fuel_type = 10;
+  string entry_date = 11;
+  string exit_date = 12;
+  string tcc_date = 13;
+  string insurance_date = 14;
+  string inspection_date = 15;
+  string extinguishers_date = 16;
+  string version_date = 17;
+}
+
+message ListVehiclesResponse {
+  repeated Vehicle vehicles = 1;
+}
+
+message PlanningAssignment {
+  string id = 1;
+  string driver_id = 2;
+  string vehicle_id = 3;
+  string service_date = 4;
+}
+
+message WeekRequest {
+  string week_start_date = 1;
+}
+
+message WeeklyDriverPlan {
+  Driver driver = 1;
+  repeated PlanningAssignment assignments = 2;
+}
+
+message WeeklyPlan {
+  repeated WeeklyDriverPlan drivers = 1;
+}
+
+message DayRequest {
+  string service_date = 1;
+}
+
+message FleetAssignment {
+  PlanningAssignment assignment = 1;
+  Driver driver = 2;
+  Vehicle vehicle = 3;
+}
+
+message CapacityConflict {
+  string assignment_id = 1;
+  string description = 2;
+}
+
+message DailyFleetPlan {
+  repeated FleetAssignment assignments = 1;
+  repeated CapacityConflict capacity_conflicts = 2;
+}

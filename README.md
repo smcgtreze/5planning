@@ -1,0 +1,42 @@
+# Planning application foundation
+
+The initial desktop shell is a .NET 10 WPF application in
+[`Planning.Client`](./Planning.Client/Planning.Client.csproj). Its gRPC endpoint
+is configured in [`appsettings.json`](./Planning.Client/appsettings.json);
+the default points to the local C++ server at `http://127.0.0.1:50052`.
+
+The application contract is
+[`planning.proto`](./proto/planning.proto). It defines the editor and planning
+RPC shapes and is the shared source for application enum types. The C++ server
+implements the server-info handshake; the application data RPCs are defined
+but intentionally not implemented yet.
+
+## Run the WPF client
+
+On Windows with the .NET 10 SDK:
+
+```powershell
+dotnet run --project .\Planning.Client\Planning.Client.csproj
+```
+
+The client displays connection status and allows retrying the handshake. To
+connect to another development endpoint, change `ServerAddress` in
+`Planning.Client\appsettings.json`.
+
+## Build the local C++ server
+
+Install Visual Studio C++ Build Tools, CMake, and vcpkg with gRPC
+(`vcpkg install grpc:x64-windows`). Then build and run from the workspace root:
+
+```powershell
+$env:VCPKG_ROOT = "$env:USERPROFILE\vcpkg"
+cmake -S .\Planning.Server `
+  -B .\Planning.Server\build `
+  -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows
+cmake --build .\Planning.Server\build --config Release
+.\Planning.Server\build\Release\planning_cpp_server.exe 50052
+```
+
+The C++ server binds to loopback and uses insecure gRPC credentials for local
+development only. Do not expose this endpoint to an untrusted network.

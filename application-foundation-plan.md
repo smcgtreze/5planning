@@ -1,0 +1,159 @@
+# Lightweight WPF Planning Client — Foundation Plan
+
+## Goal
+
+Create a small Windows desktop client for managing stops, drivers, vehicles, and
+weekly/daily plans. The client talks to the C++ server through gRPC; the server
+owns shared data and authoritative validation. Keep the client thin, use standard
+WPF controls, and avoid introducing a database, elaborate domain framework, or
+custom UI toolkit in the client.
+
+## What the requirements imply
+
+- **Driver editor:** driver code, name, optional team code, CRUD, filtering, and
+  dated unavailability events with a reason.
+- **Vehicle editor:** code, description, type, registration, capacity, dates,
+  CRUD, and filtering across the specified fields.
+- **Stop manager:** stop details, CRUD, and filtering across the specified fields.
+- **Traffic planner:** selectable weekly view, assignments, unavailability
+  warnings, and assignment add/change/remove. The server must reject assigning
+  an unavailable driver (REQ15–16).
+- **Fleet manager:** selected-day view with driver/vehicle timelines, stops,
+  interruptions, and capacity-conflict messages.
+- Editors and planners must show consistent assignments and related data.
+
+The application contract lives in `proto/planning.proto`. It defines the
+editor and planning RPC shapes, while the C++ server currently implements only
+the connection handshake. The local server binds to loopback with insecure
+credentials and is suitable only for development.
+
+## Proposed foundation
+
+### Projects and responsibilities
+
+- **`Planning.Client`** — WPF executable targeting `net10.0-windows` with
+  `UseWPF`.
+- **`Planning.Contracts` (or a shared proto directory)** — versioned protobuf
+  contract generated for both C# and C++. Keep the `.proto` files as the source
+  of truth; do not hand-edit generated code.
+- **C++ gRPC server** — owns data persistence, business rules, and authoritative
+  validation. The storage technology is deliberately outside this client plan.
+- **Client boundary** — a small gRPC client/service wrapper isolates generated
+  stubs from view models, centralizes endpoint/channel setup, and exposes
+  async typed operations. Keep view models screen-focused; use built-in WPF
+  binding, `INotifyPropertyChanged`, and simple commands rather than adding an
+  MVVM framework initially.
+
+### Initial screens
+
+Use a simple main window with navigation to:
+
+1. **Stops** — searchable `DataGrid`, create/edit form, delete confirmation.
+2. **Drivers** — searchable `DataGrid`, create/edit form, unavailability-event
+   editor.
+3. **Vehicles** — searchable `DataGrid`, create/edit form.
+4. **Traffic plan** — week navigation and driver-by-day assignment grid;
+   show unavailable events and missing-vehicle warnings, and provide simple
+   assignment editing.
+5. **Daily fleet** — first render the required schedule as a straightforward
+   time-scaled grid with driver rows and assignment blocks; show stops,
+   interruptions, and capacity errors without investing in a polished
+   drag-and-drop timeline.
+
+Prefer basic search fields and ordinary forms over a configurable query builder.
+Use date pickers and fixed option lists where the requirements call for existing
+types/seasons/fuel options; the source of those options must be agreed with the
+server contract.
+
+## Delivery sequence
+
+### 1. Lock the minimum contract and solution skeleton
+
+- Use .NET 10 WPF and a configurable local server endpoint for the initial
+  foundation. Persistence, identity, authorization, edit conflicts, date
+  semantics, and timeline detail are intentionally deferred.
+- Keep entity codes mutable. Use stable IDs separately from display codes.
+- Put application enum definitions in the shared `planning.proto` contract so
+  the C# client and C++ server use one source. Add specific enum values only
+  after their canonical option lists are available.
+- Define list/create/update/delete operations for stops, drivers, and vehicles;
+  unavailability-event operations or inclusion in driver updates; week/day
+  plan reads; and assignment add/change/remove.
+- Include stable entity IDs and use gRPC status errors for operation failures.
+  Leave date/time interpretation deferred. Keep RPC payloads aligned with the
+  application operations.
+- Create the WPF project, generated C# client stubs, configuration for the
+  server endpoint, and a minimal connection/status display.
+
+**Exit check:** the WPF app starts, connects to a local C++ server over gRPC,
+and displays a clear connection or RPC error instead of silently appearing
+empty.
+
+### 2. Establish the data-management pattern
+
+- Implement one vertical slice (stops): list, filter, create, edit, delete, and
+  refresh using a `DataGrid` and a small form.
+- Reuse the same interaction pattern for drivers and vehicles, including
+  validation of required fields and unique codes on the server.
+- Keep filtering client-side for the current result set initially. Add
+  server-side paging/search only if actual data size or response time requires
+  it.
+- Keep UI calls asynchronous and disable the relevant action while a request is
+  in flight. Show operation errors near the screen/action.
+
+**Exit check:** all three editor screens perform round trips to the same server
+data, and edits are visible after navigating away and back.
+
+### 3. Add weekly assignments and rules
+
+- Implement the weekly driver/day grid, previous/next week, and explicit week
+  selection.
+- Add assignment create/change/remove actions and show driver unavailability
+  and missing-vehicle warnings.
+- Treat the server response as authoritative for unavailability and overlapping
+  events. The client may prevent an obviously invalid action for usability, but
+  must still handle a server rejection and refresh stale data.
+- Ensure editor updates and planner results read the same server-side entities.
+
+**Exit check:** an assignment survives a refresh, appears consistently in the
+planner, and an unavailable driver cannot be assigned even if the client-side
+warning is bypassed.
+
+### 4. Add daily fleet view and finish the foundation
+
+- Request the selected day's fleet plan from the server.
+- Render driver rows and time-scaled assignment blocks, with vehicle code,
+  scheduled stops, entry/exit indicators, interruptions/reasons, and a visible
+  capacity-conflict list.
+- Keep the view read-only initially; defer drag/drop, animations, and advanced
+  zooming unless users confirm they are essential.
+- Add focused tests for protobuf compatibility/contract behavior, view-model
+  loading and error states, and assignment validation; manually verify the
+  layout with representative short and long schedules.
+
+**Exit check:** the daily fleet view covers the listed requirements at a basic
+usable level and surfaces server errors/conflicts clearly.
+
+## Deliberate shortcuts
+
+- No client-side database, offline mode, caching layer, dependency injection
+  framework, elaborate navigation framework, or general-purpose form builder.
+- No custom component library or drag-and-drop scheduling in the first
+  foundation. Use stock WPF controls and simple grid/block rendering.
+- No client reimplementation of authoritative business rules. Keep only
+  lightweight usability checks in the UI and validate on the server.
+- Avoid premature performance work until representative application payloads
+  show a need.
+- Configure local development with an explicit loopback endpoint. Use TLS and
+  an agreed authentication approach before connecting across an untrusted
+  network; do not carry local development's insecure transport into deployment.
+
+## Deferred decisions
+
+- Persistence, identity, authorization, edit conflicts, delete behavior, date
+  range semantics, time zones, service-day boundaries, and detailed fleet
+  timeline timing are intentionally skipped for this foundation.
+- Entity codes are mutable; use stable IDs for references.
+- Enum types are declared in `proto/planning.proto`.
+  Their allowed values remain unspecified until canonical option lists are
+  provided.
