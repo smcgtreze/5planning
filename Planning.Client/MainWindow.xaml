@@ -39,7 +39,10 @@
             </StackPanel>
         </DockPanel>
 
-        <TabControl x:Name="EditorTabs" Grid.Row="1" IsEnabled="False">
+        <TabControl x:Name="EditorTabs"
+                    Grid.Row="1"
+                    IsEnabled="False"
+                    SelectionChanged="EditorTabs_SelectionChanged">
             <TabItem Header="Stops">
                 <Grid Margin="12">
                     <Grid.RowDefinitions>
@@ -383,6 +386,51 @@
                                    Foreground="#B00020"
                                    Text="Unavailable drivers and missing vehicles are validated by the server." />
                     </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Daily fleet">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock FontSize="18"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Text="Daily fleet" />
+                        <DatePicker x:Name="FleetServiceDatePicker"
+                                    Margin="12,0,0,0"
+                                    Width="150"
+                                    SelectedDateChanged="FleetServiceDatePicker_SelectedDateChanged" />
+                        <Button x:Name="RefreshFleetPlanButton"
+                                Margin="8,0,0,0"
+                                Padding="10,5"
+                                Content="Refresh"
+                                Click="RefreshFleetPlan_Click" />
+                        <TextBlock x:Name="FleetDateHeader"
+                                   Margin="16,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="16"
+                                   FontWeight="SemiBold" />
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto">
+                        <Grid x:Name="FleetTimelineGrid" />
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                        <TextBlock FontWeight="SemiBold" Text="Capacity conflicts" />
+                        <ListBox x:Name="CapacityConflictsList"
+                                 Height="72"
+                                 Margin="0,4,0,0" />
+                        <TextBlock x:Name="FleetPlanLimitationsText"
+                                   Margin="0,6,0,0"
+                                   Foreground="#666666"
+                                   TextWrapping="Wrap"
+                                   Text="Assignments are shown as all-day placeholders. Timing, stops, interruptions, and passenger-load data are not available in the current assignment model." />
+                    </StackPanel>
                 </Grid>
             </TabItem>
         </TabControl>

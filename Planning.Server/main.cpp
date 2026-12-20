@@ -304,6 +304,33 @@ public:
         return grpc::Status::OK;
     }
 
+    grpc::Status GetDailyFleetPlan(
+        grpc::ServerContext*,
+        const planning::v1::DayRequest* request,
+        planning::v1::DailyFleetPlan* response) override
+    {
+        std::tm service_date{};
+        if (!ParseIsoDate(request->service_date(), service_date))
+            return InvalidArgument("Service date must use YYYY-MM-DD.");
+
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& [id, assignment] : assignments_)
+        {
+            if (assignment.service_date() != request->service_date())
+                continue;
+
+            auto* fleet_assignment = response->add_assignments();
+            *fleet_assignment->mutable_assignment() = assignment;
+            const auto driver = drivers_.find(assignment.driver_id());
+            if (driver != drivers_.end())
+                *fleet_assignment->mutable_driver() = driver->second;
+            const auto vehicle = vehicles_.find(assignment.vehicle_id());
+            if (vehicle != vehicles_.end())
+                *fleet_assignment->mutable_vehicle() = vehicle->second;
+        }
+        return grpc::Status::OK;
+    }
+
     grpc::Status CreateAssignment(
         grpc::ServerContext*,
         const planning::v1::PlanningAssignment* request,

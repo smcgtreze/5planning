@@ -146,6 +146,39 @@ unavailability events, and server-authoritative assignment validation.
 **Exit check:** the daily fleet view covers the listed requirements at a basic
 usable level and surfaces server errors/conflicts clearly.
 
+**Status:** Implemented a selected-day server read and a read-only 24-hour
+timeline with driver/vehicle rows and all-day assignment placeholders. The
+current assignment model has no time, stop sequence, interruption, or passenger
+load data, so entry/exit indicators, stop segments, interruption reasons, and
+capacity evaluation remain pending. Focused test infrastructure and manual
+layout validation with representative schedules also remain pending.
+
+### 5. Add detailed fleet schedules and verification
+
+- Agree on schedule semantics before changing the contract: service-day
+  boundaries, time zone, assignments spanning midnight, stop ordering and
+  times, entry/exit meaning, interruption intervals/reasons, passenger loads,
+  and vehicle capacity rules.
+- Extend the protobuf contract compatibly with the agreed schedule details.
+  Ensure assignment create/change and daily-plan reads use the same
+  server-owned data.
+- Implement server validation for schedule chronology and overlapping driver
+  or vehicle use, and calculate capacity conflicts from passenger-load and
+  vehicle-capacity data. Return conflict descriptions through the daily-plan
+  response.
+- Replace all-day placeholders with time-scaled assignment blocks. Divide
+  blocks at scheduled stops, show stop names/codes and entry/exit indicators,
+  and render service interruptions with their reasons.
+- Add focused tests for protobuf compatibility, server assignment/schedule
+  validation and conflicts, and client daily-plan loading/error/display states.
+  Manually verify short and long schedules, midnight-crossing schedules, empty
+  days, interruptions, and capacity-conflict cases.
+
+**Exit check:** the daily fleet view presents actual schedule timing, stops,
+entry/exit indicators, interruptions/reasons, and capacity conflicts from the
+same server-side entities used by the planners, with focused tests passing and
+errors visible to the user.
+
 ## Deliberate shortcuts
 
 - No client-side database, offline mode, caching layer, dependency injection
@@ -163,8 +196,8 @@ usable level and surfaces server errors/conflicts clearly.
 ## Deferred decisions
 
 - Persistence, identity, authorization, edit conflicts, delete behavior, date
-  range semantics, time zones, service-day boundaries, and detailed fleet
-  timeline timing are intentionally skipped for this foundation.
+  range semantics, time zones, and service-day boundaries remain deferred.
+  Detailed fleet timeline data and behavior are tracked in step 5.
 - Entity codes are mutable; use stable IDs for references.
 - Enum types are declared in `proto/planning.proto`.
   Their allowed values remain unspecified until canonical option lists are

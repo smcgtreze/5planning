@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Media;
 using Grpc.Core;
 using Planning.Client.Services;
 using Planning.Contracts;
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
         AssignmentVehicleBox.ItemsSource = _vehicles;
         WeeklyPlanGrid.ItemsSource = _weeklyRows;
         WeekStartPicker.SelectedDate = StartOfWeek(DateTime.Today);
+        FleetServiceDatePicker.SelectedDate = DateTime.Today;
 
         try
         {
@@ -145,6 +147,7 @@ public partial class MainWindow : Window
             ReplaceItems(_vehicles, vehiclesTask.Result.Vehicles);
             RefreshFilters();
             await LoadWeeklyPlanAsync();
+            await LoadDailyFleetPlanAsync();
             DetailsText.Text = $"Loaded {_stops.Count} stops, {_drivers.Count} drivers, and {_vehicles.Count} vehicles.";
         });
     }
@@ -290,6 +293,200 @@ public partial class MainWindow : Window
         }, preserveDetails);
     }
 
+    private async Task LoadDailyFleetPlanAsync(bool preserveDetails = false)
+    {
+        if (_client is null || FleetServiceDatePicker.SelectedDate is not DateTime serviceDate)
+            return;
+
+        await ExecuteAsync("Loading daily fleet plan...", async () =>
+        {
+            var selectedDate = serviceDate.Date;
+            var plan = await _client.GetDailyFleetPlanAsync(
+                selectedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+            FleetDateHeader.Text = selectedDate.ToString(
+                "dddd dd-MM-yyyy",
+                CultureInfo.CurrentCulture);
+            BuildFleetTimeline(plan);
+            CapacityConflictsList.ItemsSource = plan.CapacityConflicts
+                .Select(conflict => $"{conflict.Description} (assignment {conflict.AssignmentId})")
+                .ToList();
+            if (plan.CapacityConflicts.Count == 0)
+            {
+                CapacityConflictsList.ItemsSource = new[]
+                {
+                    "Capacity evaluation is unavailable because passenger-load data is not present."
+                };
+            }
+        }, preserveDetails);
+    }
+
+    private void BuildFleetTimeline(DailyFleetPlan plan)
+    {
+        FleetTimelineGrid.Children.Clear();
+        FleetTimelineGrid.RowDefinitions.Clear();
+        FleetTimelineGrid.ColumnDefinitions.Clear();
+
+        FleetTimelineGrid.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(250)
+        });
+        for (var hour = 0; hour < 24; hour++)
+        {
+            FleetTimelineGrid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(80)
+            });
+        }
+
+        FleetTimelineGrid.RowDefinitions.Add(new RowDefinition
+        {
+            Height = new GridLength(36)
+        });
+        AddFleetHeaderCell("Driver / vehicle", 0, 0);
+
+        var hourAxis = new Grid();
+        for (var hour = 0; hour < 24; hour++)
+        {
+            hourAxis.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(80)
+            });
+            var hourLabel = new Border
+            {
+                BorderBrush = Brushes.LightGray,
+                BorderThickness = new Thickness(0, 0, 1, 1),
+                Background = Brushes.WhiteSmoke,
+                Child = new TextBlock
+                {
+                    Text = $"{hour:00}:00",
+                    Margin = new Thickness(4),
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            Grid.SetColumn(hourLabel, hour);
+            hourAxis.Children.Add(hourLabel);
+        }
+        Grid.SetRow(hourAxis, 0);
+        Grid.SetColumn(hourAxis, 1);
+        Grid.SetColumnSpan(hourAxis, 24);
+        FleetTimelineGrid.Children.Add(hourAxis);
+
+        var assignments = plan.Assignments
+            .GroupBy(item => item.Driver.Id)
+            .ToDictionary(group => group.Key, group => group.First());
+        var rowIndex = 1;
+        foreach (var driver in _drivers.OrderBy(item => item.Code, StringComparer.OrdinalIgnoreCase))
+        {
+            var fleetAssignment = assignments.TryGetValue(driver.Id, out var found)
+                ? found
+                : null;
+            FleetTimelineGrid.RowDefinitions.Add(new RowDefinition
+            {
+                Height = new GridLength(72)
+            });
+
+            var vehicleLabel = fleetAssignment is null
+                ? "No assignment"
+                : $"{fleetAssignment.Vehicle.Code} - {fleetAssignment.Vehicle.Description}";
+            var driverLabel = new StackPanel
+            {
+                Margin = new Thickness(6),
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = $"{driver.Code} {driver.Name}".Trim(),
+                        FontWeight = FontWeights.SemiBold
+                    },
+                    new TextBlock
+                    {
+                        Text = vehicleLabel,
+                        Foreground = Brushes.DimGray,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                }
+            };
+            Grid.SetRow(driverLabel, rowIndex);
+            Grid.SetColumn(driverLabel, 0);
+            FleetTimelineGrid.Children.Add(driverLabel);
+
+            var track = new Grid();
+            for (var hour = 0; hour < 24; hour++)
+            {
+                track.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = new GridLength(80)
+                });
+                var separator = new Border
+                {
+                    BorderBrush = Brushes.Gainsboro,
+                    BorderThickness = new Thickness(0, 0, 1, 1)
+                };
+                Grid.SetColumn(separator, hour);
+                track.Children.Add(separator);
+            }
+
+            if (fleetAssignment is not null)
+            {
+                var block = new Border
+                {
+                    Margin = new Thickness(2, 8, 2, 8),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    Background = Brushes.LightSteelBlue,
+                    BorderBrush = Brushes.SteelBlue,
+                    BorderThickness = new Thickness(1),
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Child = new TextBlock
+                    {
+                        Text = $"{fleetAssignment.Vehicle.Code} - all-day placeholder; exact times unavailable",
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                };
+                Grid.SetColumn(block, 0);
+                Grid.SetColumnSpan(block, 24);
+                track.Children.Add(block);
+            }
+
+            Grid.SetRow(track, rowIndex);
+            Grid.SetColumn(track, 1);
+            Grid.SetColumnSpan(track, 24);
+            FleetTimelineGrid.Children.Add(track);
+            rowIndex++;
+        }
+
+        if (_drivers.Count == 0)
+        {
+            FleetTimelineGrid.RowDefinitions.Add(new RowDefinition
+            {
+                Height = new GridLength(48)
+            });
+            AddFleetHeaderCell("No drivers available.", 1, 0);
+        }
+    }
+
+    private void AddFleetHeaderCell(string text, int row, int column)
+    {
+        var cell = new Border
+        {
+            BorderBrush = Brushes.LightGray,
+            BorderThickness = new Thickness(0, 0, 1, 1),
+            Background = Brushes.WhiteSmoke,
+            Child = new TextBlock
+            {
+                Text = text,
+                Margin = new Thickness(6),
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        Grid.SetRow(cell, row);
+        Grid.SetColumn(cell, column);
+        FleetTimelineGrid.Children.Add(cell);
+    }
+
     private static bool Matches(string query, params string[] values)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -395,7 +592,15 @@ public partial class MainWindow : Window
                 : await _client.UpdateStopAsync(stop);
             Upsert(_stops, saved, item => item.Id);
             RefreshFilters();
-            StopsGrid.SelectedItem = saved;
+            if (selected is null)
+            {
+                StopsGrid.SelectedItem = null;
+                ResetStopForm();
+            }
+            else
+            {
+                StopsGrid.SelectedItem = saved;
+            }
             StatusText.Text = "Stop saved";
             DetailsText.Text = $"Saved {saved.Code}.";
         });
@@ -446,7 +651,15 @@ public partial class MainWindow : Window
                 : await _client.UpdateDriverAsync(driver);
             Upsert(_drivers, saved, item => item.Id);
             RefreshFilters();
-            DriversGrid.SelectedItem = saved;
+            if (selected is null)
+            {
+                DriversGrid.SelectedItem = null;
+                ResetDriverForm();
+            }
+            else
+            {
+                DriversGrid.SelectedItem = saved;
+            }
             StatusText.Text = "Driver saved";
             DetailsText.Text = $"Saved {saved.Code}.";
         });
@@ -519,7 +732,15 @@ public partial class MainWindow : Window
                 : await _client.UpdateVehicleAsync(vehicle);
             Upsert(_vehicles, saved, item => item.Id);
             RefreshFilters();
-            VehiclesGrid.SelectedItem = saved;
+            if (selected is null)
+            {
+                VehiclesGrid.SelectedItem = null;
+                ResetVehicleForm();
+            }
+            else
+            {
+                VehiclesGrid.SelectedItem = saved;
+            }
             StatusText.Text = "Vehicle saved";
             DetailsText.Text = $"Saved {saved.Code}.";
         });
@@ -735,6 +956,28 @@ public partial class MainWindow : Window
             await LoadWeeklyPlanAsync();
     }
 
+    private async void FleetServiceDatePicker_SelectedDateChanged(
+        object? sender,
+        SelectionChangedEventArgs e)
+    {
+        if (_isConnected && FleetServiceDatePicker.SelectedDate is not null)
+            await LoadDailyFleetPlanAsync();
+    }
+
+    private async void RefreshFleetPlan_Click(object sender, RoutedEventArgs e)
+    {
+        await LoadDailyFleetPlanAsync();
+    }
+
+    private async void EditorTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isConnected &&
+            ReferenceEquals(e.OriginalSource, EditorTabs) &&
+            EditorTabs.SelectedItem is TabItem selectedTab &&
+            Equals(selectedTab.Header, "Daily fleet"))
+            await LoadDailyFleetPlanAsync();
+    }
+
     private void WeeklyPlanGrid_SelectedCellsChanged(
         object sender,
         SelectedCellsChangedEventArgs e)
@@ -828,6 +1071,7 @@ public partial class MainWindow : Window
         await LoadWeeklyPlanAsync(preserveDetails: !saved);
         if (!saved)
             WeeklyWarningsText.Text = $"Assignment rejected: {DetailsText.Text}";
+        await LoadDailyFleetPlanAsync(preserveDetails: !saved);
     }
 
     private async void DeleteAssignment_Click(object sender, RoutedEventArgs e)
@@ -853,6 +1097,7 @@ public partial class MainWindow : Window
         await LoadWeeklyPlanAsync(preserveDetails: !deleted);
         if (!deleted)
             WeeklyWarningsText.Text = $"Assignment rejected: {DetailsText.Text}";
+        await LoadDailyFleetPlanAsync(preserveDetails: !deleted);
         ResetAssignmentForm();
     }
 

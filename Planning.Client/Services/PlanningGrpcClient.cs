@@ -103,6 +103,14 @@ internal sealed class PlanningGrpcClient : IDisposable
         return await call.ResponseAsync;
     }
 
+    public async Task<DailyFleetPlan> GetDailyFleetPlanAsync(string serviceDate)
+    {
+        using var call = _client.GetDailyFleetPlanAsync(
+            new DayRequest { ServiceDate = serviceDate },
+            deadline: CreateDeadline());
+        return await call.ResponseAsync;
+    }
+
     public async Task<PlanningAssignment> CreateAssignmentAsync(PlanningAssignment assignment)
     {
         using var call = _client.CreateAssignmentAsync(assignment, deadline: CreateDeadline());
