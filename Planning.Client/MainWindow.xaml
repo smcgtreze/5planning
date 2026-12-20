@@ -181,9 +181,38 @@
                             <TextBox x:Name="DriverNameBox" Margin="0,3,0,8" Padding="5" />
                             <TextBlock Text="Team code" />
                             <TextBox x:Name="DriverTeamCodeBox" Margin="0,3,0,8" Padding="5" />
-                            <TextBlock Margin="0,6,0,0"
-                                       Foreground="#666666"
-                                       Text="Unavailability events will be added with the planner slice." />
+                            <TextBlock Margin="0,6,0,4" FontWeight="SemiBold" Text="Unavailability" />
+                            <DataGrid x:Name="DriverUnavailabilityGrid"
+                                      Height="150"
+                                      AutoGenerateColumns="False"
+                                      CanUserAddRows="False"
+                                      IsReadOnly="True"
+                                      SelectionChanged="DriverUnavailabilityGrid_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Start" Binding="{Binding StartDate}" Width="*" />
+                                    <DataGridTextColumn Header="End" Binding="{Binding EndDate}" Width="*" />
+                                    <DataGridTextColumn Header="Reason" Binding="{Binding Description}" Width="2*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button x:Name="AddDriverUnavailabilityButton"
+                                        Margin="0,0,6,6"
+                                        Padding="8,4"
+                                        Content="Add"
+                                        Click="AddDriverUnavailability_Click" />
+                                <Button x:Name="RemoveDriverUnavailabilityButton"
+                                        Margin="0,0,6,6"
+                                        Padding="8,4"
+                                        Content="Remove"
+                                        IsEnabled="False"
+                                        Click="RemoveDriverUnavailability_Click" />
+                            </WrapPanel>
+                            <TextBlock Margin="0,6,0,0" Text="Start date" />
+                            <DatePicker x:Name="DriverUnavailableStartBox" Margin="0,3,0,6" />
+                            <TextBlock Text="End date" />
+                            <DatePicker x:Name="DriverUnavailableEndBox" Margin="0,3,0,6" />
+                            <TextBlock Text="Reason" />
+                            <TextBox x:Name="DriverUnavailableReasonBox" Margin="0,3,0,6" Padding="5" />
                             <WrapPanel Margin="0,8,0,0">
                                 <Button x:Name="NewDriverButton" Margin="0,0,6,6" Padding="10,5" Content="New" Click="NewDriver_Click" />
                                 <Button x:Name="SaveDriverButton" Margin="0,0,6,6" Padding="10,5" Content="Create" Click="SaveDriver_Click" />
@@ -269,6 +298,90 @@
                                 </WrapPanel>
                             </StackPanel>
                         </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Traffic plan">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button x:Name="PreviousWeekButton"
+                                Padding="10,5"
+                                Content="Previous week"
+                                Click="PreviousWeek_Click" />
+                        <DatePicker x:Name="WeekStartPicker"
+                                    Margin="8,0"
+                                    Width="140"
+                                    SelectedDateChanged="WeekStartPicker_SelectedDateChanged" />
+                        <Button x:Name="NextWeekButton"
+                                Padding="10,5"
+                                Content="Next week"
+                                Click="NextWeek_Click" />
+                        <TextBlock x:Name="WeekRangeText"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontWeight="SemiBold" />
+                    </DockPanel>
+                    <DataGrid x:Name="WeeklyPlanGrid"
+                              Grid.Row="1"
+                              AutoGenerateColumns="False"
+                              CanUserAddRows="False"
+                              IsReadOnly="True"
+                              SelectionUnit="Cell"
+                              CurrentCellChanged="WeeklyPlanGrid_CurrentCellChanged"
+                              SelectedCellsChanged="WeeklyPlanGrid_SelectedCellsChanged" />
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="Assignment" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Date" />
+                                    <DatePicker x:Name="AssignmentDateBox" Width="140" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Driver" />
+                                    <ComboBox x:Name="AssignmentDriverBox" Width="180"
+                                              DisplayMemberPath="Name" SelectedValuePath="Id" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Vehicle" />
+                                    <ComboBox x:Name="AssignmentVehicleBox" Width="180"
+                                              DisplayMemberPath="Code" SelectedValuePath="Id" />
+                                </StackPanel>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button x:Name="NewAssignmentButton"
+                                        Margin="0,0,6,6"
+                                        Padding="10,5"
+                                        Content="New"
+                                        Click="NewAssignment_Click" />
+                                <Button x:Name="SaveAssignmentButton"
+                                        Margin="0,0,6,6"
+                                        Padding="10,5"
+                                        Content="Create"
+                                        Click="SaveAssignment_Click" />
+                                <Button x:Name="DeleteAssignmentButton"
+                                        Margin="0,0,6,6"
+                                        Padding="10,5"
+                                        Content="Delete"
+                                        IsEnabled="False"
+                                        Click="DeleteAssignment_Click" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock x:Name="WeeklyWarningsText"
+                                   Grid.Column="1"
+                                   Margin="12,0,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="#B00020"
+                                   Text="Unavailable drivers and missing vehicles are validated by the server." />
                     </Grid>
                 </Grid>
             </TabItem>

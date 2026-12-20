@@ -7,13 +7,16 @@ the default points to the local C++ server at `http://127.0.0.1:50052`.
 
 The application contract is
 [`planning.proto`](./proto/planning.proto). It defines the editor and planning
-RPC shapes and is the shared source for application enum types. The C++ server
-implements the server-info handshake and entity CRUD RPCs; weekly and daily
-planning RPCs are defined but not implemented yet.
+RPC shapes and is the shared source for application enum types. The C++ server implements the server-info handshake, entity CRUD RPCs, and
+weekly assignment CRUD. Daily fleet planning remains pending.
 
 The Stops, Drivers, and Vehicles tabs support list, search, create, edit, and
-delete through gRPC. Search is applied client-side to the records currently
-loaded. The server stores records in memory, so they are lost when it stops.
+delete through gRPC. Drivers also support dated unavailability events. The
+Traffic plan tab provides Monday-based week navigation and assignment
+create/change/delete operations. Assignment validation on the server rejects
+unavailable drivers, missing entities, and duplicate driver/vehicle assignments
+on a date. Search is applied client-side to the records currently loaded. The
+server stores records in memory, so they are lost when it stops.
 The shared enum values are placeholders until canonical option lists are
 provided.
 

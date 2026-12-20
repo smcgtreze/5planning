@@ -17,12 +17,16 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<Stop> _stops = [];
     private readonly ObservableCollection<Driver> _drivers = [];
     private readonly ObservableCollection<Vehicle> _vehicles = [];
+    private readonly ObservableCollection<DriverUnavailabilityEvent> _driverUnavailability = [];
+    private readonly ObservableCollection<PlanningAssignment> _assignments = [];
+    private readonly ObservableCollection<WeeklyDriverRow> _weeklyRows = [];
     private readonly ICollectionView _stopsView;
     private readonly ICollectionView _driversView;
     private readonly ICollectionView _vehiclesView;
     private readonly PlanningGrpcClient? _client;
     private readonly string? _configurationError;
     private bool _isConnected;
+    private string? _selectedAssignmentId;
 
     public MainWindow()
     {
@@ -46,6 +50,11 @@ public partial class MainWindow : Window
         VehicleTypeBox.SelectedIndex = 0;
         VehicleSeasonBox.SelectedIndex = 0;
         VehicleFuelBox.SelectedIndex = 0;
+        DriverUnavailabilityGrid.ItemsSource = _driverUnavailability;
+        AssignmentDriverBox.ItemsSource = _drivers;
+        AssignmentVehicleBox.ItemsSource = _vehicles;
+        WeeklyPlanGrid.ItemsSource = _weeklyRows;
+        WeekStartPicker.SelectedDate = StartOfWeek(DateTime.Today);
 
         try
         {
@@ -135,18 +144,24 @@ public partial class MainWindow : Window
             ReplaceItems(_drivers, driversTask.Result.Drivers);
             ReplaceItems(_vehicles, vehiclesTask.Result.Vehicles);
             RefreshFilters();
+            await LoadWeeklyPlanAsync();
             DetailsText.Text = $"Loaded {_stops.Count} stops, {_drivers.Count} drivers, and {_vehicles.Count} vehicles.";
         });
     }
 
-    private async Task ExecuteAsync(string status, Func<Task> operation)
+    private async Task<bool> ExecuteAsync(
+        string status,
+        Func<Task> operation,
+        bool preserveDetails = false)
     {
         SetBusy(true);
         StatusText.Text = status;
-        DetailsText.Text = string.Empty;
+        if (!preserveDetails)
+            DetailsText.Text = string.Empty;
         try
         {
             await operation();
+            return true;
         }
         catch (RpcException exception)
         {
@@ -154,6 +169,7 @@ public partial class MainWindow : Window
             DetailsText.Text = string.IsNullOrWhiteSpace(exception.Status.Detail)
                 ? exception.Message
                 : exception.Status.Detail;
+            return false;
         }
         finally
         {
@@ -179,6 +195,99 @@ public partial class MainWindow : Window
         _stopsView.Refresh();
         _driversView.Refresh();
         _vehiclesView.Refresh();
+    }
+
+    private static DateTime StartOfWeek(DateTime date)
+    {
+        var start = date.Date;
+        var difference = ((int)start.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        return start.AddDays(-difference);
+    }
+
+    private async Task LoadWeeklyPlanAsync(bool preserveDetails = false)
+    {
+        if (_client is null)
+            return;
+
+        await ExecuteAsync("Loading weekly plan...", async () =>
+        {
+            var selected = WeekStartPicker.SelectedDate ?? StartOfWeek(DateTime.Today);
+            var monday = StartOfWeek(selected);
+            WeekStartPicker.SelectedDate = monday;
+            var plan = await _client.GetWeeklyPlanAsync(monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            _assignments.Clear();
+            _weeklyRows.Clear();
+            WeeklyPlanGrid.Columns.Clear();
+            WeeklyPlanGrid.Columns.Add(new DataGridTextColumn
+            {
+                Header = "Driver",
+                Width = new DataGridLength(180),
+                Binding = new Binding("DriverLabel")
+            });
+
+            for (var day = 0; day < 7; day++)
+            {
+                var date = monday.AddDays(day);
+                var column = new DataGridTextColumn
+                {
+                    Header = date.ToString("ddd dd", CultureInfo.CurrentCulture),
+                    Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+                    Binding = new Binding($"Day{day + 1}")
+                };
+                WeeklyPlanGrid.Columns.Add(column);
+            }
+
+            foreach (var weeklyDriver in plan.Drivers)
+            {
+                var row = new WeeklyDriverRow
+                {
+                    DriverId = weeklyDriver.Driver.Id,
+                    DriverCode = weeklyDriver.Driver.Code,
+                    DriverName = weeklyDriver.Driver.Name
+                };
+                foreach (var assignment in weeklyDriver.Assignments)
+                {
+                    _assignments.Add(assignment);
+                    var parsed = DateTime.TryParseExact(
+                        assignment.ServiceDate,
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var date);
+                    if (!parsed)
+                        continue;
+
+                    var vehicle = _vehicles.FirstOrDefault(item => item.Id == assignment.VehicleId);
+                    var text = vehicle is null ? "Missing vehicle" : vehicle.Code;
+                    var dayIndex = (date.Date - monday).Days;
+                    if (dayIndex is >= 0 and < 7)
+                        row.SetDay(dayIndex + 1, text);
+                }
+                _weeklyRows.Add(row);
+            }
+
+            WeekRangeText.Text =
+                $"{monday:dd MMM yyyy} - {monday.AddDays(6):dd MMM yyyy}";
+
+            var warnings = new System.Collections.Generic.List<string>();
+            foreach (var assignment in _assignments)
+            {
+                var driver = _drivers.FirstOrDefault(item => item.Id == assignment.DriverId);
+                var vehicle = _vehicles.FirstOrDefault(item => item.Id == assignment.VehicleId);
+                if (vehicle is null)
+                    warnings.Add($"Missing vehicle for {assignment.ServiceDate}.");
+                if (driver is not null &&
+                    driver.UnavailabilityEvents.Any(item =>
+                        string.Compare(item.StartDate, assignment.ServiceDate, StringComparison.Ordinal) <= 0 &&
+                        string.Compare(item.EndDate, assignment.ServiceDate, StringComparison.Ordinal) >= 0))
+                {
+                    warnings.Add($"{driver.Code} is unavailable on {assignment.ServiceDate}.");
+                }
+            }
+            WeeklyWarningsText.Text = warnings.Count == 0
+                ? "No weekly assignment warnings."
+                : string.Join(Environment.NewLine, warnings.Distinct());
+        }, preserveDetails);
     }
 
     private static bool Matches(string query, params string[] values)
@@ -328,8 +437,7 @@ public partial class MainWindow : Window
             Name = DriverNameBox.Text.Trim(),
             TeamCode = DriverTeamCodeBox.Text.Trim()
         };
-        if (selected is not null)
-            driver.UnavailabilityEvents.Add(selected.UnavailabilityEvents);
+        driver.UnavailabilityEvents.Add(_driverUnavailability);
 
         await ExecuteAsync(selected is null ? "Creating driver..." : "Saving driver...", async () =>
         {
@@ -487,6 +595,10 @@ public partial class MainWindow : Window
         DriverCodeBox.Text = driver.Code;
         DriverNameBox.Text = driver.Name;
         DriverTeamCodeBox.Text = driver.TeamCode;
+        _driverUnavailability.Clear();
+        foreach (var eventItem in driver.UnavailabilityEvents)
+            _driverUnavailability.Add(eventItem);
+        RemoveDriverUnavailabilityButton.IsEnabled = false;
     }
 
     private void LoadVehicleForm(Vehicle vehicle)
@@ -536,6 +648,11 @@ public partial class MainWindow : Window
         DriverCodeBox.Clear();
         DriverNameBox.Clear();
         DriverTeamCodeBox.Clear();
+        _driverUnavailability.Clear();
+        DriverUnavailableStartBox.SelectedDate = null;
+        DriverUnavailableEndBox.SelectedDate = null;
+        DriverUnavailableReasonBox.Clear();
+        RemoveDriverUnavailabilityButton.IsEnabled = false;
     }
 
     private void ResetVehicleForm()
@@ -559,5 +676,222 @@ public partial class MainWindow : Window
         VehicleInspectionDateBox.Clear();
         VehicleExtinguishersDateBox.Clear();
         VehicleVersionDateBox.Clear();
+    }
+
+    private void DriverUnavailabilityGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        RemoveDriverUnavailabilityButton.IsEnabled =
+            DriverUnavailabilityGrid.SelectedItem is DriverUnavailabilityEvent;
+    }
+
+    private void AddDriverUnavailability_Click(object sender, RoutedEventArgs e)
+    {
+        if (DriverUnavailableStartBox.SelectedDate is null ||
+            DriverUnavailableEndBox.SelectedDate is null)
+        {
+            DetailsText.Text = "Start and end dates are required for unavailability.";
+            return;
+        }
+        var start = DriverUnavailableStartBox.SelectedDate.Value.Date;
+        var end = DriverUnavailableEndBox.SelectedDate.Value.Date;
+        if (end < start)
+        {
+            DetailsText.Text = "Unavailability end date cannot be before start date.";
+            return;
+        }
+        _driverUnavailability.Add(new DriverUnavailabilityEvent
+        {
+            Id = string.Empty,
+            StartDate = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            EndDate = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Description = DriverUnavailableReasonBox.Text.Trim()
+        });
+        DetailsText.Text = "Unavailability event added. Save the driver to apply it.";
+    }
+
+    private void RemoveDriverUnavailability_Click(object sender, RoutedEventArgs e)
+    {
+        if (DriverUnavailabilityGrid.SelectedItem is DriverUnavailabilityEvent eventItem)
+            _driverUnavailability.Remove(eventItem);
+    }
+
+    private async void PreviousWeek_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = WeekStartPicker.SelectedDate ?? StartOfWeek(DateTime.Today);
+        WeekStartPicker.SelectedDate = StartOfWeek(selected).AddDays(-7);
+        await LoadWeeklyPlanAsync();
+    }
+
+    private async void NextWeek_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = WeekStartPicker.SelectedDate ?? StartOfWeek(DateTime.Today);
+        WeekStartPicker.SelectedDate = StartOfWeek(selected).AddDays(7);
+        await LoadWeeklyPlanAsync();
+    }
+
+    private async void WeekStartPicker_SelectedDateChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (WeekStartPicker.SelectedDate is not null)
+            await LoadWeeklyPlanAsync();
+    }
+
+    private void WeeklyPlanGrid_SelectedCellsChanged(
+        object sender,
+        SelectedCellsChangedEventArgs e)
+    {
+        UpdateAssignmentFormFromCurrentCell();
+    }
+
+    private void WeeklyPlanGrid_CurrentCellChanged(object? sender, EventArgs e)
+    {
+        UpdateAssignmentFormFromCurrentCell();
+    }
+
+    private void UpdateAssignmentFormFromCurrentCell()
+    {
+        if (WeeklyPlanGrid.CurrentCell.Item is not WeeklyDriverRow row)
+            return;
+
+        UpdateAssignmentFormFromGrid(row, WeeklyPlanGrid.CurrentCell.Column);
+    }
+
+    private void UpdateAssignmentFormFromGrid(
+        WeeklyDriverRow row,
+        DataGridColumn? selectedColumn = null)
+    {
+        AssignmentDriverBox.SelectedValue = row.DriverId;
+
+        var monday = WeekStartPicker.SelectedDate is DateTime weekStart
+            ? StartOfWeek(weekStart)
+            : StartOfWeek(DateTime.Today);
+        var dayOffset = selectedColumn is not null
+            ? selectedColumn.DisplayIndex - 1
+            : 0;
+        dayOffset = Math.Clamp(dayOffset, 0, 6);
+        AssignmentDateBox.SelectedDate = monday.AddDays(dayOffset);
+
+        var date = AssignmentDateBox.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var assignment = _assignments.FirstOrDefault(item =>
+            item.DriverId == row.DriverId && item.ServiceDate == date);
+        if (assignment is not null)
+        {
+            _selectedAssignmentId = assignment.Id;
+            AssignmentVehicleBox.SelectedValue = assignment.VehicleId;
+            SaveAssignmentButton.Content = "Save";
+            DeleteAssignmentButton.IsEnabled = true;
+        }
+        else
+        {
+            _selectedAssignmentId = null;
+            SaveAssignmentButton.Content = "Create";
+            DeleteAssignmentButton.IsEnabled = false;
+        }
+    }
+
+    private void NewAssignment_Click(object sender, RoutedEventArgs e)
+    {
+        WeeklyPlanGrid.SelectedItem = null;
+        ResetAssignmentForm();
+    }
+
+    private async void SaveAssignment_Click(object sender, RoutedEventArgs e)
+    {
+        if (_client is null)
+            return;
+        if (AssignmentDateBox.SelectedDate is null ||
+            AssignmentDriverBox.SelectedValue is not string driverId ||
+            AssignmentVehicleBox.SelectedValue is not string vehicleId)
+        {
+            DetailsText.Text = "Date, driver, and vehicle are required.";
+            return;
+        }
+
+        var date = AssignmentDateBox.SelectedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var selectedId = _selectedAssignmentId;
+        var assignment = new PlanningAssignment
+        {
+            Id = selectedId ?? string.Empty,
+            DriverId = driverId,
+            VehicleId = vehicleId,
+            ServiceDate = date
+        };
+
+        var saved = await ExecuteAsync(selectedId is null ? "Creating assignment..." : "Saving assignment...", async () =>
+        {
+            if (selectedId is null)
+                await _client.CreateAssignmentAsync(assignment);
+            else
+                await _client.UpdateAssignmentAsync(assignment);
+            StatusText.Text = "Assignment saved";
+            DetailsText.Text = "Assignment saved.";
+        });
+        await LoadWeeklyPlanAsync(preserveDetails: !saved);
+        if (!saved)
+            WeeklyWarningsText.Text = $"Assignment rejected: {DetailsText.Text}";
+    }
+
+    private async void DeleteAssignment_Click(object sender, RoutedEventArgs e)
+    {
+        if (_client is null)
+            return;
+        if (AssignmentDateBox.SelectedDate is null ||
+            AssignmentDriverBox.SelectedValue is not string driverId)
+            return;
+        var date = AssignmentDateBox.SelectedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var assignment = _selectedAssignmentId is null
+            ? null
+            : _assignments.FirstOrDefault(item => item.Id == _selectedAssignmentId);
+        if (assignment is null)
+            return;
+
+        var deleted = await ExecuteAsync("Deleting assignment...", async () =>
+        {
+            await _client.DeleteAssignmentAsync(assignment.Id);
+            StatusText.Text = "Assignment deleted";
+            DetailsText.Text = "Assignment deleted.";
+        });
+        await LoadWeeklyPlanAsync(preserveDetails: !deleted);
+        if (!deleted)
+            WeeklyWarningsText.Text = $"Assignment rejected: {DetailsText.Text}";
+        ResetAssignmentForm();
+    }
+
+    private void ResetAssignmentForm()
+    {
+        _selectedAssignmentId = null;
+        AssignmentDateBox.SelectedDate = WeekStartPicker.SelectedDate ?? StartOfWeek(DateTime.Today);
+        AssignmentDriverBox.SelectedIndex = -1;
+        AssignmentVehicleBox.SelectedIndex = -1;
+        SaveAssignmentButton.Content = "Create";
+        DeleteAssignmentButton.IsEnabled = false;
+    }
+}
+
+public sealed class WeeklyDriverRow
+{
+    public string DriverId { get; init; } = string.Empty;
+    public string DriverCode { get; init; } = string.Empty;
+    public string DriverName { get; init; } = string.Empty;
+    public string DriverLabel => $"{DriverCode} {DriverName}".Trim();
+    public string Day1 { get; private set; } = string.Empty;
+    public string Day2 { get; private set; } = string.Empty;
+    public string Day3 { get; private set; } = string.Empty;
+    public string Day4 { get; private set; } = string.Empty;
+    public string Day5 { get; private set; } = string.Empty;
+    public string Day6 { get; private set; } = string.Empty;
+    public string Day7 { get; private set; } = string.Empty;
+
+    public void SetDay(int day, string value)
+    {
+        switch (day)
+        {
+            case 1: Day1 = value; break;
+            case 2: Day2 = value; break;
+            case 3: Day3 = value; break;
+            case 4: Day4 = value; break;
+            case 5: Day5 = value; break;
+            case 6: Day6 = value; break;
+            case 7: Day7 = value; break;
+        }
     }
 }

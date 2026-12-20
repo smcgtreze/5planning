@@ -95,6 +95,34 @@ internal sealed class PlanningGrpcClient : IDisposable
         await call.ResponseAsync;
     }
 
+    public async Task<WeeklyPlan> GetWeeklyPlanAsync(string weekStartDate)
+    {
+        using var call = _client.GetWeeklyPlanAsync(
+            new WeekRequest { WeekStartDate = weekStartDate },
+            deadline: CreateDeadline());
+        return await call.ResponseAsync;
+    }
+
+    public async Task<PlanningAssignment> CreateAssignmentAsync(PlanningAssignment assignment)
+    {
+        using var call = _client.CreateAssignmentAsync(assignment, deadline: CreateDeadline());
+        return await call.ResponseAsync;
+    }
+
+    public async Task<PlanningAssignment> UpdateAssignmentAsync(PlanningAssignment assignment)
+    {
+        using var call = _client.UpdateAssignmentAsync(assignment, deadline: CreateDeadline());
+        return await call.ResponseAsync;
+    }
+
+    public async Task DeleteAssignmentAsync(string id)
+    {
+        using var call = _client.DeleteAssignmentAsync(
+            new DeleteByIdRequest { Id = id },
+            deadline: CreateDeadline());
+        await call.ResponseAsync;
+    }
+
     private static DateTime CreateDeadline() => DateTime.UtcNow.AddSeconds(10);
 
     public void Dispose()

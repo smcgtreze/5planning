@@ -117,6 +117,8 @@ shared behavior.
   selection.
 - Add assignment create/change/remove actions and show driver unavailability
   and missing-vehicle warnings.
+- Display the server's assignment rejection details beside the traffic-plan
+  actions and refresh the weekly plan after a rejected update.
 - Treat the server response as authoritative for unavailability and overlapping
   events. The client may prevent an obviously invalid action for usability, but
   must still handle a server rejection and refresh stale data.
@@ -125,6 +127,9 @@ shared behavior.
 **Exit check:** an assignment survives a refresh, appears consistently in the
 planner, and an unavailable driver cannot be assigned even if the client-side
 warning is bypassed.
+
+**Status:** Implemented with weekly navigation, assignment CRUD, driver
+unavailability events, and server-authoritative assignment validation.
 
 ### 4. Add daily fleet view and finish the foundation
 
