@@ -23,9 +23,10 @@ custom UI toolkit in the client.
 - Editors and planners must show consistent assignments and related data.
 
 The application contract lives in `proto/planning.proto`. It defines the
-editor and planning RPC shapes, while the C++ server currently implements only
-the connection handshake. The local server binds to loopback with insecure
-credentials and is suitable only for development.
+editor and planning RPC shapes. The C++ server implements editor CRUD with
+in-memory storage; weekly and daily planning RPCs are still pending. The local
+server binds to loopback with insecure credentials and is suitable only for
+development.
 
 ## Proposed foundation
 
@@ -103,6 +104,12 @@ empty.
 
 **Exit check:** all three editor screens perform round trips to the same server
 data, and edits are visible after navigating away and back.
+
+**Status:** Implemented as an initial in-memory CRUD slice. Search covers all
+loaded fields client-side. Persistence and canonical enum values remain
+deferred. To keep this first UI slice small, form and screen event logic lives
+in the main window code-behind; extract view models if the screens gain more
+shared behavior.
 
 ### 3. Add weekly assignments and rules
 

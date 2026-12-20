@@ -8,8 +8,14 @@ the default points to the local C++ server at `http://127.0.0.1:50052`.
 The application contract is
 [`planning.proto`](./proto/planning.proto). It defines the editor and planning
 RPC shapes and is the shared source for application enum types. The C++ server
-implements the server-info handshake; the application data RPCs are defined
-but intentionally not implemented yet.
+implements the server-info handshake and entity CRUD RPCs; weekly and daily
+planning RPCs are defined but not implemented yet.
+
+The Stops, Drivers, and Vehicles tabs support list, search, create, edit, and
+delete through gRPC. Search is applied client-side to the records currently
+loaded. The server stores records in memory, so they are lost when it stops.
+The shared enum values are placeholders until canonical option lists are
+provided.
 
 ## Run the WPF client
 
@@ -19,9 +25,9 @@ On Windows with the .NET 10 SDK:
 dotnet run --project .\Planning.Client\Planning.Client.csproj
 ```
 
-The client displays connection status and allows retrying the handshake. To
-connect to another development endpoint, change `ServerAddress` in
-`Planning.Client\appsettings.json`.
+The client displays connection status. **Refresh all** retries the connection
+handshake and reloads the records. To connect to another development endpoint,
+change `ServerAddress` in `Planning.Client\appsettings.json`.
 
 ## Build the local C++ server
 
