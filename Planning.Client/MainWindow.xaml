@@ -172,56 +172,60 @@
                                 </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock x:Name="DriverFormTitle"
-                                       Margin="0,0,0,10"
-                                       FontSize="18"
-                                       FontWeight="SemiBold"
-                                       Text="New driver" />
-                            <TextBlock Text="Code *" />
-                            <TextBox x:Name="DriverCodeBox" Margin="0,3,0,8" Padding="5" />
-                            <TextBlock Text="Name *" />
-                            <TextBox x:Name="DriverNameBox" Margin="0,3,0,8" Padding="5" />
-                            <TextBlock Text="Team code" />
-                            <TextBox x:Name="DriverTeamCodeBox" Margin="0,3,0,8" Padding="5" />
-                            <TextBlock Margin="0,6,0,4" FontWeight="SemiBold" Text="Unavailability" />
-                            <DataGrid x:Name="DriverUnavailabilityGrid"
-                                      Height="150"
-                                      AutoGenerateColumns="False"
-                                      CanUserAddRows="False"
-                                      IsReadOnly="True"
-                                      SelectionChanged="DriverUnavailabilityGrid_SelectionChanged">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Start" Binding="{Binding StartDate}" Width="*" />
-                                    <DataGridTextColumn Header="End" Binding="{Binding EndDate}" Width="*" />
-                                    <DataGridTextColumn Header="Reason" Binding="{Binding Description}" Width="2*" />
-                                </DataGrid.Columns>
-                            </DataGrid>
-                            <WrapPanel Margin="0,8,0,0">
-                                <Button x:Name="AddDriverUnavailabilityButton"
-                                        Margin="0,0,6,6"
-                                        Padding="8,4"
-                                        Content="Add"
-                                        Click="AddDriverUnavailability_Click" />
-                                <Button x:Name="RemoveDriverUnavailabilityButton"
-                                        Margin="0,0,6,6"
-                                        Padding="8,4"
-                                        Content="Remove"
-                                        IsEnabled="False"
-                                        Click="RemoveDriverUnavailability_Click" />
-                            </WrapPanel>
-                            <TextBlock Margin="0,6,0,0" Text="Start date" />
-                            <DatePicker x:Name="DriverUnavailableStartBox" Margin="0,3,0,6" />
-                            <TextBlock Text="End date" />
-                            <DatePicker x:Name="DriverUnavailableEndBox" Margin="0,3,0,6" />
-                            <TextBlock Text="Reason" />
-                            <TextBox x:Name="DriverUnavailableReasonBox" Margin="0,3,0,6" Padding="5" />
-                            <WrapPanel Margin="0,8,0,0">
-                                <Button x:Name="NewDriverButton" Margin="0,0,6,6" Padding="10,5" Content="New" Click="NewDriver_Click" />
-                                <Button x:Name="SaveDriverButton" Margin="0,0,6,6" Padding="10,5" Content="Create" Click="SaveDriver_Click" />
-                                <Button x:Name="DeleteDriverButton" Margin="0,0,6,6" Padding="10,5" Content="Delete" Click="DeleteDriver_Click" />
-                            </WrapPanel>
-                        </StackPanel>
+                        <ScrollViewer Grid.Column="2"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <TextBlock x:Name="DriverFormTitle"
+                                           Margin="0,0,0,10"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"
+                                           Text="New driver" />
+                                <TextBlock Text="Code *" />
+                                <TextBox x:Name="DriverCodeBox" Margin="0,3,0,8" Padding="5" />
+                                <TextBlock Text="Name *" />
+                                <TextBox x:Name="DriverNameBox" Margin="0,3,0,8" Padding="5" />
+                                <TextBlock Text="Team code" />
+                                <TextBox x:Name="DriverTeamCodeBox" Margin="0,3,0,8" Padding="5" />
+                                <TextBlock Margin="0,6,0,4" FontWeight="SemiBold" Text="Unavailability" />
+                                <DataGrid x:Name="DriverUnavailabilityGrid"
+                                          Height="150"
+                                          AutoGenerateColumns="False"
+                                          CanUserAddRows="False"
+                                          IsReadOnly="True"
+                                          SelectionChanged="DriverUnavailabilityGrid_SelectionChanged">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Start" Binding="{Binding StartDate}" Width="*" />
+                                        <DataGridTextColumn Header="End" Binding="{Binding EndDate}" Width="*" />
+                                        <DataGridTextColumn Header="Reason" Binding="{Binding Description}" Width="2*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="AddDriverUnavailabilityButton"
+                                            Margin="0,0,6,6"
+                                            Padding="8,4"
+                                            Content="Add"
+                                            Click="AddDriverUnavailability_Click" />
+                                    <Button x:Name="RemoveDriverUnavailabilityButton"
+                                            Margin="0,0,6,6"
+                                            Padding="8,4"
+                                            Content="Remove"
+                                            IsEnabled="False"
+                                            Click="RemoveDriverUnavailability_Click" />
+                                </WrapPanel>
+                                <TextBlock Margin="0,6,0,0" Text="Start date" />
+                                <DatePicker x:Name="DriverUnavailableStartBox" Margin="0,3,0,6" />
+                                <TextBlock Text="End date" />
+                                <DatePicker x:Name="DriverUnavailableEndBox" Margin="0,3,0,6" />
+                                <TextBlock Text="Reason" />
+                                <TextBox x:Name="DriverUnavailableReasonBox" Margin="0,3,0,6" Padding="5" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="NewDriverButton" Margin="0,0,6,6" Padding="10,5" Content="New" Click="NewDriver_Click" />
+                                    <Button x:Name="SaveDriverButton" Margin="0,0,6,6" Padding="10,5" Content="Create" Click="SaveDriver_Click" />
+                                    <Button x:Name="DeleteDriverButton" Margin="0,0,6,6" Padding="10,5" Content="Delete" Click="DeleteDriver_Click" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </TabItem>
@@ -350,6 +354,18 @@
                                     <DatePicker x:Name="AssignmentDateBox" Width="140" />
                                 </StackPanel>
                                 <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Start" />
+                                    <TextBox x:Name="AssignmentStartTimeBox" Width="105" Text="08:00" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="End" />
+                                    <TextBox x:Name="AssignmentEndTimeBox" Width="105" Text="18:00" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Time zone" />
+                                    <TextBox x:Name="AssignmentTimeZoneBox" Width="150" Text="Europe/Lisbon" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0">
                                     <TextBlock Text="Driver" />
                                     <ComboBox x:Name="AssignmentDriverBox" Width="180"
                                               DisplayMemberPath="Name" SelectedValuePath="Id" />
@@ -429,7 +445,7 @@
                                    Margin="0,6,0,0"
                                    Foreground="#666666"
                                    TextWrapping="Wrap"
-                                   Text="Assignments are shown as all-day placeholders. Timing, stops, interruptions, and passenger-load data are not available in the current assignment model." />
+                                   Text="The timeline uses the server schedule in the assignment time zone. Blocks span midnight when the end date follows the start date." />
                     </StackPanel>
                 </Grid>
             </TabItem>

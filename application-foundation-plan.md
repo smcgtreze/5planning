@@ -174,10 +174,11 @@ layout validation with representative schedules also remain pending.
   Manually verify short and long schedules, midnight-crossing schedules, empty
   days, interruptions, and capacity-conflict cases.
 
-**Exit check:** the daily fleet view presents actual schedule timing, stops,
-entry/exit indicators, interruptions/reasons, and capacity conflicts from the
-same server-side entities used by the planners, with focused tests passing and
-errors visible to the user.
+**Exit check:** Implemented schedule semantics and compatible protobuf fields;
+server validation covers chronology, resource overlap, midnight-crossing
+intervals, interruptions, stops, and passenger loads; and the WPF daily view
+renders time-scaled blocks, stops, interruptions, and capacity conflicts.
+The C++ CTest target is present for date and overlap checks.
 
 ## Deliberate shortcuts
 

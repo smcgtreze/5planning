@@ -22,10 +22,14 @@ The shared enum values are placeholders until canonical option lists are
 provided.
 
 The Daily fleet tab requests a selected day's assignments from the server and
-shows a 24-hour axis with date-only assignments as all-day placeholders. The
-current assignment model has no schedule times, stops, interruptions, or
-passenger-load details, so entry/exit indicators, stop segments, interruptions,
-and capacity conflicts cannot yet be calculated or displayed meaningfully.
+shows a 24-hour axis with server-owned schedule blocks. Assignments use local
+`YYYY-MM-DDTHH:mm` start/end times and an explicit IANA-style time-zone label.
+Schedules may cross midnight. The contract also carries scheduled stops,
+entry/exit kinds, interruptions with reasons, and passenger-load intervals.
+The server validates chronology, overlap, resource use, and stop/load/interrupt
+membership; it returns passenger capacity conflicts in the daily plan. The WPF
+timeline renders time-scaled blocks, stop labels, interruption bands, and
+capacity-conflict borders.
 
 ## Run the WPF client
 

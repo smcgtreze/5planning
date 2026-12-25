@@ -122,6 +122,43 @@ message PlanningAssignment {
   string driver_id = 2;
   string vehicle_id = 3;
   string service_date = 4;
+  string timezone = 5;
+  string start_time = 6;
+  string end_time = 7;
+  repeated ScheduleStop stops = 8;
+  repeated ScheduleInterruption interruptions = 9;
+  repeated PassengerLoad passenger_loads = 10;
+}
+
+enum ScheduleStopKind {
+  SCHEDULE_STOP_KIND_UNSPECIFIED = 0;
+  SCHEDULE_STOP_KIND_ENTRY = 1;
+  SCHEDULE_STOP_KIND_EXIT = 2;
+  SCHEDULE_STOP_KIND_ENTRY_EXIT = 3;
+}
+
+message ScheduleStop {
+  string id = 1;
+  string stop_id = 2;
+  string code = 3;
+  string name = 4;
+  string arrival_time = 5;
+  string departure_time = 6;
+  ScheduleStopKind kind = 7;
+}
+
+message ScheduleInterruption {
+  string id = 1;
+  string start_time = 2;
+  string end_time = 3;
+  string reason = 4;
+}
+
+message PassengerLoad {
+  string id = 1;
+  string start_time = 2;
+  string end_time = 3;
+  int32 passengers = 4;
 }
 
 message WeekRequest {

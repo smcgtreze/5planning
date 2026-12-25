@@ -11,6 +11,7 @@
 #include <grpcpp/grpcpp.h>
 
 #include "planning.grpc.pb.h"
+#include "schedule_validation.h"
 
 namespace {
 
@@ -53,6 +54,38 @@ bool ParseIsoDate(const std::string& value, std::tm& result)
 
     result = parsed;
     return true;
+}
+
+bool ParseLocalDateTime(const std::string& value, std::tm& result)
+{
+    if (value.size() != 16 || value[10] != 'T' ||
+        value[13] != ':' || value[4] != '-' || value[7] != '-')
+        return false;
+
+    std::string date = value.substr(0, 10);
+    if (!ParseIsoDate(date, result))
+        return false;
+
+    for (std::size_t i : {11, 12, 14, 15})
+    {
+        if (!std::isdigit(static_cast<unsigned char>(value[i])))
+            return false;
+    }
+
+    result.tm_hour = std::stoi(value.substr(11, 2));
+    result.tm_min = std::stoi(value.substr(14, 2));
+    result.tm_sec = 0;
+    if (result.tm_hour > 23 || result.tm_min > 59)
+        return false;
+    return true;
+}
+
+std::time_t LocalDateTimeSeconds(const std::string& value)
+{
+    std::tm parsed{};
+    if (!ParseLocalDateTime(value, parsed))
+        return -1;
+    return std::mktime(&parsed);
 }
 
 std::string FormatIsoDate(const std::tm& value)
@@ -316,7 +349,23 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         for (const auto& [id, assignment] : assignments_)
         {
-            if (assignment.service_date() != request->service_date())
+            const auto day_start = std::mktime(&service_date);
+            std::tm day_end_tm = service_date;
+            day_end_tm.tm_mday += 1;
+            const auto day_end = std::mktime(&day_end_tm);
+            std::time_t assignment_start = -1;
+            std::time_t assignment_end = -1;
+            if (!assignment.start_time().empty() || !assignment.end_time().empty())
+            {
+                assignment_start = LocalDateTimeSeconds(assignment.start_time());
+                assignment_end = LocalDateTimeSeconds(assignment.end_time());
+                if (assignment_start < 0 || assignment_end < 0 ||
+                    assignment_end <= assignment_start ||
+                    assignment_end <= day_start ||
+                    assignment_start >= day_end)
+                    continue;
+            }
+            else if (assignment.service_date() != request->service_date())
                 continue;
 
             auto* fleet_assignment = response->add_assignments();
@@ -327,6 +376,30 @@ public:
             const auto vehicle = vehicles_.find(assignment.vehicle_id());
             if (vehicle != vehicles_.end())
                 *fleet_assignment->mutable_vehicle() = vehicle->second;
+
+            if (vehicle != vehicles_.end())
+            {
+                const int capacity = vehicle->second.seated_places() +
+                    vehicle->second.standing_places();
+                for (const auto& load : assignment.passenger_loads())
+                {
+                    const auto load_start = LocalDateTimeSeconds(load.start_time());
+                    const auto load_end = LocalDateTimeSeconds(load.end_time());
+                    if (load.passengers() <= capacity)
+                        continue;
+                    if (load_start >= 0 && load_end >= 0 &&
+                        (load_end <= day_start || load_start >= day_end))
+                        continue;
+
+                    auto* conflict = response->add_capacity_conflicts();
+                    conflict->set_assignment_id(assignment.id());
+                    conflict->set_description(
+                        "Passenger load " + std::to_string(load.passengers()) +
+                        " exceeds " + vehicle->second.code() + " capacity " +
+                        std::to_string(capacity) +
+                        (load.start_time().empty() ? "." : " at " + load.start_time() + "."));
+                }
+            }
         }
         return grpc::Status::OK;
     }
@@ -429,6 +502,31 @@ private:
         if (vehicles_.find(assignment.vehicle_id()) == vehicles_.end())
             return NotFound("Vehicle was not found.");
 
+        const bool has_schedule = !assignment.start_time().empty() ||
+            !assignment.end_time().empty();
+        std::time_t assignment_start = -1;
+        std::time_t assignment_end = -1;
+        if (has_schedule)
+        {
+            if (assignment.start_time().empty() || assignment.end_time().empty())
+                return InvalidArgument("Schedule start and end times are both required.");
+            if (IsBlank(assignment.timezone()))
+                return InvalidArgument("A schedule time zone is required.");
+            assignment_start = LocalDateTimeSeconds(assignment.start_time());
+            assignment_end = LocalDateTimeSeconds(assignment.end_time());
+            if (assignment_start < 0 || assignment_end < 0)
+                return InvalidArgument("Schedule times must use YYYY-MM-DDTHH:mm.");
+            if (assignment_end <= assignment_start)
+                return InvalidArgument("Schedule end time must be after start time.");
+        }
+        else
+        {
+            assignment_start = std::mktime(&service_date);
+            std::tm next_day = service_date;
+            next_day.tm_mday += 1;
+            assignment_end = std::mktime(&next_day);
+        }
+
         for (const auto& event : driver->second.unavailability_events())
         {
             if (assignment.service_date() >= event.start_date() &&
@@ -438,17 +536,81 @@ private:
                     (event.description().empty() ? "unavailable" : event.description()));
         }
 
+        for (const auto& stop : assignment.stops())
+        {
+            if (!stop.stop_id().empty() && stops_.find(stop.stop_id()) == stops_.end())
+                return NotFound("Scheduled stop was not found.");
+            const auto arrival = LocalDateTimeSeconds(stop.arrival_time());
+            const auto departure = LocalDateTimeSeconds(stop.departure_time());
+            if (arrival < 0 || departure < 0)
+                return InvalidArgument("Stop times must use YYYY-MM-DDTHH:mm.");
+            if (departure < arrival)
+                return InvalidArgument("Stop departure cannot be before arrival.");
+            if (arrival < assignment_start || departure > assignment_end)
+                return InvalidArgument("Stop times must fall within the assignment schedule.");
+        }
+
+        for (const auto& interruption : assignment.interruptions())
+        {
+            const auto start = LocalDateTimeSeconds(interruption.start_time());
+            const auto end = LocalDateTimeSeconds(interruption.end_time());
+            if (start < 0 || end < 0)
+                return InvalidArgument("Interruption times must use YYYY-MM-DDTHH:mm.");
+            if (end <= start)
+                return InvalidArgument("Interruption end time must be after start time.");
+            if (start < assignment_start || end > assignment_end)
+                return InvalidArgument("Interruption times must fall within the assignment schedule.");
+            if (IsBlank(interruption.reason()))
+                return InvalidArgument("An interruption reason is required.");
+        }
+
+        for (const auto& load : assignment.passenger_loads())
+        {
+            const auto start = LocalDateTimeSeconds(load.start_time());
+            const auto end = LocalDateTimeSeconds(load.end_time());
+            if (start < 0 || end < 0)
+                return InvalidArgument("Passenger-load times must use YYYY-MM-DDTHH:mm.");
+            if (end <= start)
+                return InvalidArgument("Passenger-load end time must be after start time.");
+            if (start < assignment_start || end > assignment_end)
+                return InvalidArgument("Passenger-load times must fall within the assignment schedule.");
+            if (load.passengers() < 0)
+                return InvalidArgument("Passenger load cannot be negative.");
+        }
+
         for (const auto& [id, existing] : assignments_)
         {
             if (id == excluded_id)
                 continue;
-            if (existing.service_date() == assignment.service_date())
+
+            std::time_t existing_start = -1;
+            std::time_t existing_end = -1;
+            if (!existing.start_time().empty() || !existing.end_time().empty())
             {
-                if (existing.driver_id() == assignment.driver_id())
-                    return AlreadyExists("This driver already has an assignment on this date.");
-                if (existing.vehicle_id() == assignment.vehicle_id())
-                    return AlreadyExists("This vehicle already has an assignment on this date.");
+                existing_start = LocalDateTimeSeconds(existing.start_time());
+                existing_end = LocalDateTimeSeconds(existing.end_time());
             }
+            else
+            {
+                std::tm existing_date{};
+                if (ParseIsoDate(existing.service_date(), existing_date))
+                {
+                    existing_start = std::mktime(&existing_date);
+                    std::tm next_day = existing_date;
+                    next_day.tm_mday += 1;
+                    existing_end = std::mktime(&next_day);
+                }
+            }
+
+            if (existing_start < 0 || existing_end < 0 ||
+                assignment_end <= existing_start ||
+                existing_end <= assignment_start)
+                continue;
+
+            if (existing.driver_id() == assignment.driver_id())
+                return AlreadyExists("This driver overlaps another assignment.");
+            if (existing.vehicle_id() == assignment.vehicle_id())
+                return AlreadyExists("This vehicle overlaps another assignment.");
         }
         return grpc::Status::OK;
     }

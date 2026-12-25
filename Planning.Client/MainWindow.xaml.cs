@@ -315,7 +315,7 @@ public partial class MainWindow : Window
             {
                 CapacityConflictsList.ItemsSource = new[]
                 {
-                    "Capacity evaluation is unavailable because passenger-load data is not present."
+                    "No capacity conflicts."
                 };
             }
         }, preserveDetails);
@@ -412,42 +412,124 @@ public partial class MainWindow : Window
             Grid.SetColumn(driverLabel, 0);
             FleetTimelineGrid.Children.Add(driverLabel);
 
-            var track = new Grid();
+            var track = new Canvas
+            {
+                Width = 1920,
+                Height = 72,
+                ClipToBounds = true
+            };
             for (var hour = 0; hour < 24; hour++)
             {
-                track.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = new GridLength(80)
-                });
                 var separator = new Border
                 {
                     BorderBrush = Brushes.Gainsboro,
-                    BorderThickness = new Thickness(0, 0, 1, 1)
+                    BorderThickness = new Thickness(0, 0, 1, 1),
+                    Width = 80,
+                    Height = 72
                 };
-                Grid.SetColumn(separator, hour);
+                Canvas.SetLeft(separator, hour * 80);
                 track.Children.Add(separator);
             }
 
             if (fleetAssignment is not null)
             {
+                var selectedDay = FleetServiceDatePicker.SelectedDate?.Date ?? DateTime.Today;
+                DateTime scheduleStart = selectedDay.AddHours(0);
+                DateTime scheduleEnd = selectedDay.AddHours(24);
+                if (TryParseLocalDateTime(fleetAssignment.Assignment.StartTime, out var parsedStart))
+                    scheduleStart = parsedStart;
+                if (TryParseLocalDateTime(fleetAssignment.Assignment.EndTime, out var parsedEnd))
+                    scheduleEnd = parsedEnd;
+
+                var visibleStart = scheduleStart < selectedDay ? selectedDay : scheduleStart;
+                var visibleEnd = scheduleEnd > selectedDay.AddHours(24)
+                    ? selectedDay.AddHours(24)
+                    : scheduleEnd;
+                if (visibleEnd <= visibleStart)
+                {
+                    visibleStart = selectedDay;
+                    visibleEnd = selectedDay.AddHours(24);
+                }
+
+                var timelineStart = (visibleStart - selectedDay).TotalMinutes;
+                var timelineLength = (visibleEnd - visibleStart).TotalMinutes;
+                var left = timelineStart / 1440d * 1920d;
+                var width = Math.Max(40d, timelineLength / 1440d * 1920d);
+                var conflict = plan.CapacityConflicts.Any(item =>
+                    item.AssignmentId == fleetAssignment.Assignment.Id);
+                var stopText = fleetAssignment.Assignment.Stops.Count == 0
+                    ? "No scheduled stops"
+                    : string.Join("  |  ", fleetAssignment.Assignment.Stops
+                        .OrderBy(stop => stop.ArrivalTime)
+                        .Select(stop =>
+                        {
+                            var marker = stop.Kind == ScheduleStopKind.Entry
+                                ? "IN"
+                                : stop.Kind == ScheduleStopKind.Exit
+                                    ? "OUT"
+                                    : stop.Kind == ScheduleStopKind.EntryExit
+                                        ? "IN/OUT"
+                                        : "";
+                            return $"{marker} {stop.Code} {stop.Name}".Trim();
+                        }));
                 var block = new Border
                 {
-                    Margin = new Thickness(2, 8, 2, 8),
-                    Padding = new Thickness(8, 4, 8, 4),
-                    Background = Brushes.LightSteelBlue,
-                    BorderBrush = Brushes.SteelBlue,
-                    BorderThickness = new Thickness(1),
+                    Width = width - 4,
+                    Height = 56,
+                    Padding = new Thickness(6, 3, 6, 3),
+                    Background = conflict ? Brushes.MistyRose : Brushes.LightSteelBlue,
+                    BorderBrush = conflict ? Brushes.Red : Brushes.SteelBlue,
+                    BorderThickness = new Thickness(conflict ? 2 : 1),
                     VerticalAlignment = VerticalAlignment.Stretch,
                     Child = new TextBlock
                     {
-                        Text = $"{fleetAssignment.Vehicle.Code} - all-day placeholder; exact times unavailable",
+                        Text = $"{visibleStart:HH:mm}-{visibleEnd:HH:mm}  {fleetAssignment.Vehicle.Code}\n{stopText}",
                         VerticalAlignment = VerticalAlignment.Center,
                         TextTrimming = TextTrimming.CharacterEllipsis
                     }
                 };
-                Grid.SetColumn(block, 0);
-                Grid.SetColumnSpan(block, 24);
+                Canvas.SetLeft(block, left + 2);
+                Canvas.SetTop(block, 8);
                 track.Children.Add(block);
+
+                foreach (var interruption in fleetAssignment.Assignment.Interruptions)
+                {
+                    if (!TryParseLocalDateTime(interruption.StartTime, out var interruptionStart) ||
+                        !TryParseLocalDateTime(interruption.EndTime, out var interruptionEnd))
+                        continue;
+                    var interruptionVisibleStart = interruptionStart < selectedDay
+                        ? selectedDay
+                        : interruptionStart;
+                    var interruptionVisibleEnd = interruptionEnd > selectedDay.AddHours(24)
+                        ? selectedDay.AddHours(24)
+                        : interruptionEnd;
+                    if (interruptionVisibleEnd <= interruptionVisibleStart)
+                        continue;
+                    var interruptionLeft =
+                        (interruptionVisibleStart - selectedDay).TotalMinutes / 1440d * 1920d;
+                    var interruptionWidth = Math.Max(
+                        8d,
+                        (interruptionVisibleEnd - interruptionVisibleStart).TotalMinutes / 1440d * 1920d);
+                    var interruptionBlock = new Border
+                    {
+                        Width = interruptionWidth,
+                        Height = 10,
+                        Background = Brushes.OrangeRed,
+                        BorderBrush = Brushes.DarkRed,
+                        BorderThickness = new Thickness(1),
+                        ToolTip = interruption.Reason,
+                        Child = new TextBlock
+                        {
+                            Text = interruption.Reason,
+                            FontSize = 9,
+                            Foreground = Brushes.White,
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        }
+                    };
+                    Canvas.SetLeft(interruptionBlock, interruptionLeft);
+                    Canvas.SetTop(interruptionBlock, 62);
+                    track.Children.Add(interruptionBlock);
+                }
             }
 
             Grid.SetRow(track, rowIndex);
@@ -1020,6 +1102,20 @@ public partial class MainWindow : Window
         {
             _selectedAssignmentId = assignment.Id;
             AssignmentVehicleBox.SelectedValue = assignment.VehicleId;
+            AssignmentTimeZoneBox.Text = string.IsNullOrWhiteSpace(assignment.Timezone)
+                ? "Europe/Lisbon"
+                : assignment.Timezone;
+            if (TryParseLocalDateTime(assignment.StartTime, out var start) &&
+                TryParseLocalDateTime(assignment.EndTime, out var end))
+            {
+                AssignmentStartTimeBox.Text = start.ToString("HH:mm", CultureInfo.InvariantCulture);
+                AssignmentEndTimeBox.Text = end.ToString("HH:mm", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                AssignmentStartTimeBox.Text = "08:00";
+                AssignmentEndTimeBox.Text = "18:00";
+            }
             SaveAssignmentButton.Content = "Save";
             DeleteAssignmentButton.IsEnabled = true;
         }
@@ -1051,13 +1147,52 @@ public partial class MainWindow : Window
 
         var date = AssignmentDateBox.SelectedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var selectedId = _selectedAssignmentId;
+        var startText = AssignmentStartTimeBox.Text.Trim();
+        var endText = AssignmentEndTimeBox.Text.Trim();
+        var timezone = AssignmentTimeZoneBox.Text.Trim();
+        if (!TryParseTime(startText, out var startTime) ||
+            !TryParseTime(endText, out var endTime))
+        {
+            DetailsText.Text = "Start and end times must use HH:mm.";
+            return;
+        }
+        if (startTime == endTime)
+        {
+            DetailsText.Text = "End time must differ from start time.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(timezone))
+        {
+            DetailsText.Text = "A time zone is required.";
+            return;
+        }
+
+        var endDate = AssignmentDateBox.SelectedDate.Value.Date;
+        if (endTime < startTime)
+            endDate = endDate.AddDays(1);
+
         var assignment = new PlanningAssignment
         {
             Id = selectedId ?? string.Empty,
             DriverId = driverId,
             VehicleId = vehicleId,
-            ServiceDate = date
+            ServiceDate = date,
+            Timezone = timezone,
+            StartTime = $"{date}T{startTime.ToString(@"hh\:mm", CultureInfo.InvariantCulture)}",
+            EndTime = $"{endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}T{endTime.ToString(@"hh\:mm", CultureInfo.InvariantCulture)}"
         };
+        var existing = selectedId is null
+            ? null
+            : _assignments.FirstOrDefault(item => item.Id == selectedId);
+        if (existing is not null)
+        {
+            foreach (var stop in existing.Stops)
+                assignment.Stops.Add(stop);
+            foreach (var interruption in existing.Interruptions)
+                assignment.Interruptions.Add(interruption);
+            foreach (var load in existing.PassengerLoads)
+                assignment.PassengerLoads.Add(load);
+        }
 
         var saved = await ExecuteAsync(selectedId is null ? "Creating assignment..." : "Saving assignment...", async () =>
         {
@@ -1107,8 +1242,31 @@ public partial class MainWindow : Window
         AssignmentDateBox.SelectedDate = WeekStartPicker.SelectedDate ?? StartOfWeek(DateTime.Today);
         AssignmentDriverBox.SelectedIndex = -1;
         AssignmentVehicleBox.SelectedIndex = -1;
+        AssignmentStartTimeBox.Text = "08:00";
+        AssignmentEndTimeBox.Text = "18:00";
+        AssignmentTimeZoneBox.Text = "Europe/Lisbon";
         SaveAssignmentButton.Content = "Create";
         DeleteAssignmentButton.IsEnabled = false;
+    }
+
+    private static bool TryParseTime(string value, out TimeSpan result)
+    {
+        return TimeSpan.TryParseExact(
+            value,
+            @"hh\:mm",
+            CultureInfo.InvariantCulture,
+            TimeSpanStyles.None,
+            out result);
+    }
+
+    private static bool TryParseLocalDateTime(string value, out DateTime result)
+    {
+        return DateTime.TryParseExact(
+            value,
+            "yyyy-MM-dd'T'HH:mm",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeLocal,
+            out result);
     }
 }
 

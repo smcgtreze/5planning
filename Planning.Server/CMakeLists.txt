@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 project(planning_cpp_server LANGUAGES CXX)
 
+enable_testing()
+
 find_package(Protobuf CONFIG REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
 
@@ -33,3 +35,8 @@ add_executable(planning_cpp_server
 target_compile_features(planning_cpp_server PRIVATE cxx_std_20)
 target_include_directories(planning_cpp_server PRIVATE "${GENERATED_DIR}")
 target_link_libraries(planning_cpp_server PRIVATE gRPC::grpc++ protobuf::libprotobuf)
+
+add_executable(schedule_validation_test schedule_validation_test.cpp)
+target_compile_features(schedule_validation_test PRIVATE cxx_std_20)
+target_include_directories(schedule_validation_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME schedule_validation COMMAND schedule_validation_test)
