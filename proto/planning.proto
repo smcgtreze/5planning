@@ -54,11 +54,11 @@ message ServerInfo {
 }
 
 message DeleteByIdRequest {
-  string id = 1;
+  int32 id = 1;
 }
 
 message Stop {
-  string id = 1;
+  int32 id = 1;
   string code = 2;
   string name = 3;
   string zone = 4;
@@ -75,14 +75,14 @@ message ListStopsResponse {
 }
 
 message DriverUnavailabilityEvent {
-  string id = 1;
+  int32 id = 1;
   string start_date = 2;
   string end_date = 3;
   string description = 4;
 }
 
 message Driver {
-  string id = 1;
+  int32 id = 1;
   string code = 2;
   string name = 3;
   string team_code = 4;
@@ -94,7 +94,7 @@ message ListDriversResponse {
 }
 
 message Vehicle {
-  string id = 1;
+  int32 id = 1;
   string code = 2;
   string description = 3;
   int32 year = 4;
@@ -118,9 +118,9 @@ message ListVehiclesResponse {
 }
 
 message PlanningAssignment {
-  string id = 1;
-  string driver_id = 2;
-  string vehicle_id = 3;
+  int32 id = 1;
+  int32 driver_id = 2;
+  int32 vehicle_id = 3;
   string service_date = 4;
   string timezone = 5;
   string start_time = 6;
@@ -138,8 +138,8 @@ enum ScheduleStopKind {
 }
 
 message ScheduleStop {
-  string id = 1;
-  string stop_id = 2;
+  int32 id = 1;
+  int32 stop_id = 2;
   string code = 3;
   string name = 4;
   string arrival_time = 5;
@@ -148,14 +148,14 @@ message ScheduleStop {
 }
 
 message ScheduleInterruption {
-  string id = 1;
+  int32 id = 1;
   string start_time = 2;
   string end_time = 3;
   string reason = 4;
 }
 
 message PassengerLoad {
-  string id = 1;
+  int32 id = 1;
   string start_time = 2;
   string end_time = 3;
   int32 passengers = 4;
@@ -185,7 +185,7 @@ message FleetAssignment {
 }
 
 message CapacityConflict {
-  string assignment_id = 1;
+  int32 assignment_id = 1;
   string description = 2;
 }
 

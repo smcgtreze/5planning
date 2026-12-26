@@ -41,7 +41,7 @@ internal sealed class PlanningGrpcClient : IDisposable
         return await call.ResponseAsync;
     }
 
-    public async Task DeleteStopAsync(string id)
+    public async Task DeleteStopAsync(int id)
     {
         using var call = _client.DeleteStopAsync(new DeleteByIdRequest { Id = id }, deadline: CreateDeadline());
         await call.ResponseAsync;
@@ -65,7 +65,7 @@ internal sealed class PlanningGrpcClient : IDisposable
         return await call.ResponseAsync;
     }
 
-    public async Task DeleteDriverAsync(string id)
+    public async Task DeleteDriverAsync(int id)
     {
         using var call = _client.DeleteDriverAsync(new DeleteByIdRequest { Id = id }, deadline: CreateDeadline());
         await call.ResponseAsync;
@@ -89,7 +89,7 @@ internal sealed class PlanningGrpcClient : IDisposable
         return await call.ResponseAsync;
     }
 
-    public async Task DeleteVehicleAsync(string id)
+    public async Task DeleteVehicleAsync(int id)
     {
         using var call = _client.DeleteVehicleAsync(new DeleteByIdRequest { Id = id }, deadline: CreateDeadline());
         await call.ResponseAsync;
@@ -123,7 +123,7 @@ internal sealed class PlanningGrpcClient : IDisposable
         return await call.ResponseAsync;
     }
 
-    public async Task DeleteAssignmentAsync(string id)
+    public async Task DeleteAssignmentAsync(int id)
     {
         using var call = _client.DeleteAssignmentAsync(
             new DeleteByIdRequest { Id = id },

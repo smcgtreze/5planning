@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private readonly PlanningGrpcClient? _client;
     private readonly string? _configurationError;
     private bool _isConnected;
-    private string? _selectedAssignmentId;
+    private int? _selectedAssignmentId;
 
     public MainWindow()
     {
@@ -157,6 +157,7 @@ public partial class MainWindow : Window
         Func<Task> operation,
         bool preserveDetails = false)
     {
+        var previousStatus = StatusText.Text;
         SetBusy(true);
         StatusText.Text = status;
         if (!preserveDetails)
@@ -164,6 +165,8 @@ public partial class MainWindow : Window
         try
         {
             await operation();
+            if (StatusText.Text == status)
+                StatusText.Text = previousStatus;
             return true;
         }
         catch (RpcException exception)
@@ -655,7 +658,7 @@ public partial class MainWindow : Window
         var selected = StopsGrid.SelectedItem as Stop;
         var stop = new Stop
         {
-            Id = selected?.Id ?? string.Empty,
+            Id = selected?.Id ?? 0,
             Code = StopCodeBox.Text.Trim(),
             Name = StopNameBox.Text.Trim().ToUpperInvariant(),
             Zone = StopZoneBox.Text.Trim(),
@@ -719,7 +722,7 @@ public partial class MainWindow : Window
         var selected = DriversGrid.SelectedItem as Driver;
         var driver = new Driver
         {
-            Id = selected?.Id ?? string.Empty,
+            Id = selected?.Id ?? 0,
             Code = DriverCodeBox.Text.Trim(),
             Name = DriverNameBox.Text.Trim(),
             TeamCode = DriverTeamCodeBox.Text.Trim()
@@ -786,7 +789,7 @@ public partial class MainWindow : Window
         var selected = VehiclesGrid.SelectedItem as Vehicle;
         var vehicle = new Vehicle
         {
-            Id = selected?.Id ?? string.Empty,
+            Id = selected?.Id ?? 0,
             Code = VehicleCodeBox.Text.Trim(),
             Description = VehicleDescriptionBox.Text.Trim(),
             Year = year,
@@ -856,7 +859,7 @@ public partial class MainWindow : Window
         return int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out value);
     }
 
-    private static void Upsert<T>(ObservableCollection<T> items, T replacement, Func<T, string> id)
+    private static void Upsert<T>(ObservableCollection<T> items, T replacement, Func<T, int> id)
     {
         var index = -1;
         for (var i = 0; i < items.Count; i++)
@@ -1004,7 +1007,7 @@ public partial class MainWindow : Window
         }
         _driverUnavailability.Add(new DriverUnavailabilityEvent
         {
-            Id = string.Empty,
+            Id = 0,
             StartDate = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             EndDate = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             Description = DriverUnavailableReasonBox.Text.Trim()
@@ -1138,8 +1141,8 @@ public partial class MainWindow : Window
         if (_client is null)
             return;
         if (AssignmentDateBox.SelectedDate is null ||
-            AssignmentDriverBox.SelectedValue is not string driverId ||
-            AssignmentVehicleBox.SelectedValue is not string vehicleId)
+            AssignmentDriverBox.SelectedValue is not int driverId ||
+            AssignmentVehicleBox.SelectedValue is not int vehicleId)
         {
             DetailsText.Text = "Date, driver, and vehicle are required.";
             return;
@@ -1173,7 +1176,7 @@ public partial class MainWindow : Window
 
         var assignment = new PlanningAssignment
         {
-            Id = selectedId ?? string.Empty,
+            Id = selectedId ?? 0,
             DriverId = driverId,
             VehicleId = vehicleId,
             ServiceDate = date,
@@ -1214,7 +1217,7 @@ public partial class MainWindow : Window
         if (_client is null)
             return;
         if (AssignmentDateBox.SelectedDate is null ||
-            AssignmentDriverBox.SelectedValue is not string driverId)
+            AssignmentDriverBox.SelectedValue is not int driverId)
             return;
         var date = AssignmentDateBox.SelectedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var assignment = _selectedAssignmentId is null
@@ -1272,7 +1275,7 @@ public partial class MainWindow : Window
 
 public sealed class WeeklyDriverRow
 {
-    public string DriverId { get; init; } = string.Empty;
+    public int DriverId { get; init; }
     public string DriverCode { get; init; } = string.Empty;
     public string DriverName { get; init; } = string.Empty;
     public string DriverLabel => $"{DriverCode} {DriverName}".Trim();
