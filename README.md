@@ -29,7 +29,15 @@ entry/exit kinds, interruptions with reasons, and passenger-load intervals.
 The server validates chronology, overlap, resource use, and stop/load/interrupt
 membership; it returns passenger capacity conflicts in the daily plan. The WPF
 timeline renders time-scaled blocks, stop labels, interruption bands, and
-capacity-conflict borders.
+capacity-conflict borders. Drag an assignment to another driver's row to
+reassign it or shift it in 15-minute increments; the move preserves all related
+schedule intervals and is saved through server validation. The moved schedule
+must still overlap the selected day, though it may end after midnight. Press
+Escape to cancel. Drag an assignment's start or end edge to resize only that
+endpoint, snapping to the same 15-minute increment; resizing keeps other
+schedule intervals fixed and is subject to server validation. Resize handles
+are available only for endpoints visible within the selected day's 24-hour
+axis. Use the Traffic plan assignment form as a non-drag alternative.
 
 ## Run the WPF client
 

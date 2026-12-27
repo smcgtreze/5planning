@@ -20,11 +20,14 @@ custom UI toolkit in the client.
   an unavailable driver (REQ15–16).
 - **Fleet manager:** selected-day view with driver/vehicle timelines, stops,
   interruptions, and capacity-conflict messages.
+- **Fleet schedule editing:** move an existing assignment between driver rows
+  or to a different time in the daily fleet timeline, subject to server
+  validation.
 - Editors and planners must show consistent assignments and related data.
 
 The application contract lives in `proto/planning.proto`. It defines the
-editor and planning RPC shapes. The C++ server implements editor CRUD with
-in-memory storage; weekly and daily planning RPCs are still pending. The local
+editor and planning RPC shapes. The C++ server implements editor CRUD, weekly
+assignment CRUD, and daily fleet-plan reads with in-memory storage. The local
 server binds to loopback with insecure credentials and is suitable only for
 development.
 
@@ -58,8 +61,8 @@ Use a simple main window with navigation to:
    assignment editing.
 5. **Daily fleet** — first render the required schedule as a straightforward
    time-scaled grid with driver rows and assignment blocks; show stops,
-   interruptions, and capacity errors without investing in a polished
-   drag-and-drop timeline.
+   interruptions, and capacity errors. Add drag-and-drop editing as a follow-on
+   after schedule semantics and server validation are in place (step 6).
 
 Prefer basic search fields and ordinary forms over a configurable query builder.
 Use date pickers and fixed option lists where the requirements call for existing
@@ -180,12 +183,72 @@ intervals, interruptions, stops, and passenger loads; and the WPF daily view
 renders time-scaled blocks, stops, interruptions, and capacity conflicts.
 The C++ CTest target is present for date and overlap checks.
 
+### 6. Add drag-and-drop editing to the daily fleet view
+
+- Define the first supported gestures: move a whole assignment to another
+  driver's row, shift it horizontally while preserving its duration, or do
+  both in one move. Also allow resizing the assignment interval by dragging
+  only its start edge or end edge; dragging the middle continues to move the
+  whole assignment and never resizes it. Keep stop reordering and vehicle
+  changes out of drag-and-drop unless separately specified. Use a 15-minute
+  snap increment. A resize handle is available only when that endpoint is
+  visible on the selected day's 24-hour timeline, and the resized endpoint
+  must remain on that timeline; assignments may still extend past midnight
+  when their other endpoint is outside the visible day.
+- On a horizontal move, shift the assignment's stops, interruptions, and
+  passenger-load intervals by the same time delta; preserve their durations,
+  ordering, IDs, and other assignment data. On a row move, change only the
+  driver. Reject drops outside valid timeline/resource targets without
+  modifying the plan.
+- On a resize, change only the selected assignment endpoint and keep the
+  opposite endpoint fixed. Keep stop, interruption, and passenger-load times
+  fixed (do not stretch or shift them); if any related interval no longer fits
+  inside the resized assignment or the resulting schedule is otherwise
+  invalid, let server validation reject the change and restore the displayed
+  plan. Enforce a positive assignment duration and the 15-minute snap and
+  selected-day-axis boundary rules.
+- Send the resulting complete assignment through the existing server-owned
+  update operation (extend the contract only if it cannot express the move).
+  Keep all existing schedule, availability, overlap, and capacity checks
+  authoritative on the server; do not treat a visually valid drop as approval.
+- Provide a clear drag preview and target row, cancel with Escape, and show a
+  pending state while saving. On success, refresh or apply the server-returned
+  assignment. On rejection, show the server reason and reload the daily plan so
+  the displayed schedule returns to authoritative state. Disable editing while
+  the plan is loading or a save is in flight, and retain a non-drag editing
+  path for accessibility.
+- Add focused tests for drop-to-driver and time conversion/snapping, shifting
+  related schedule intervals, resizing either endpoint while preserving the
+  opposite endpoint and related interval times, invalid/zero-duration resizes,
+  invalid targets, and server rejection/success refresh behavior. Manually
+  verify midnight and service-day boundaries, overlapping-resource and
+  unavailable-driver rejections, capacity conflicts, canceling a drag, and
+  resizing each visible endpoint.
+
+**Exit check:** Supported moves and start/end resizes update the intended
+assignment through the server; moves preserve and shift related schedule
+times, resizes preserve the opposite endpoint and do not modify related
+schedule times, accepted changes appear consistently after refresh, rejected
+changes leave no stale client-side edit, and users receive clear feedback for
+both outcomes.
+
+**Status:** Implemented with 15-minute drag snapping, target-row preview,
+Escape cancellation, whole-assignment driver reassignment, and time shifts that
+preserve stops, interruptions, and passenger-load intervals. Client tests cover
+snapping and midnight-crossing interval shifts. A WPF smoke test confirmed a
+combined driver/time move persisted and refreshed from the server. Manual
+resize gesture, rejection, and Escape verification remain. Start/end edge
+resizing is implemented with snapping, a fixed opposite endpoint, unchanged
+related schedule times, and local positive-duration checks; server validation
+remains authoritative for schedule constraints.
+
 ## Deliberate shortcuts
 
 - No client-side database, offline mode, caching layer, dependency injection
   framework, elaborate navigation framework, or general-purpose form builder.
-- No custom component library or drag-and-drop scheduling in the first
-  foundation. Use stock WPF controls and simple grid/block rendering.
+- No custom component library. Use stock WPF controls and simple grid/block
+  rendering; drag-and-drop is a follow-on after the read-only timeline and
+  schedule validation are complete (step 6).
 - No client reimplementation of authoritative business rules. Keep only
   lightweight usability checks in the UI and validate on the server.
 - Avoid premature performance work until representative application payloads

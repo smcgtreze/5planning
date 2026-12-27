@@ -445,7 +445,7 @@
                                    Margin="0,6,0,0"
                                    Foreground="#666666"
                                    TextWrapping="Wrap"
-                                   Text="The timeline uses the server schedule in the assignment time zone. Blocks span midnight when the end date follows the start date." />
+                                   Text="Drag the middle of an assignment to move it or a visible start/end edge to resize in 15-minute increments. Resize only on the current driver's row and within the 24-hour axis; stop, interruption, and passenger-load times stay fixed. Press Esc to cancel. Use the Traffic plan assignment form as a non-drag alternative." />
                     </StackPanel>
                 </Grid>
             </TabItem>

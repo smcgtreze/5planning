@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using Grpc.Core;
 using Planning.Client.Services;
@@ -27,7 +28,12 @@ public partial class MainWindow : Window
     private readonly PlanningGrpcClient? _client;
     private readonly string? _configurationError;
     private bool _isConnected;
+    private bool _isFleetEditInProgress;
+    private Point _fleetDragStartPoint;
+    private FleetDragState? _activeFleetDrag;
     private int? _selectedAssignmentId;
+    private static readonly object FleetDropPreviewTag = new();
+    private const double FleetResizeHandleWidth = 8;
 
     public MainWindow()
     {
@@ -377,21 +383,23 @@ public partial class MainWindow : Window
 
         var assignments = plan.Assignments
             .GroupBy(item => item.Driver.Id)
-            .ToDictionary(group => group.Key, group => group.First());
+            .ToDictionary(group => group.Key, group => group.ToList());
         var rowIndex = 1;
         foreach (var driver in _drivers.OrderBy(item => item.Code, StringComparer.OrdinalIgnoreCase))
         {
-            var fleetAssignment = assignments.TryGetValue(driver.Id, out var found)
+            var driverAssignments = assignments.TryGetValue(driver.Id, out var found)
                 ? found
-                : null;
+                : [];
             FleetTimelineGrid.RowDefinitions.Add(new RowDefinition
             {
                 Height = new GridLength(72)
             });
 
-            var vehicleLabel = fleetAssignment is null
+            var vehicleLabel = driverAssignments.Count == 0
                 ? "No assignment"
-                : $"{fleetAssignment.Vehicle.Code} - {fleetAssignment.Vehicle.Description}";
+                : string.Join(", ", driverAssignments
+                    .Select(item => item.Vehicle.Code)
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
             var driverLabel = new StackPanel
             {
                 Margin = new Thickness(6),
@@ -419,8 +427,15 @@ public partial class MainWindow : Window
             {
                 Width = 1920,
                 Height = 72,
-                ClipToBounds = true
+                ClipToBounds = true,
+                Background = Brushes.Transparent,
+                AllowDrop = true,
+                Tag = driver.Id
             };
+            track.DragEnter += FleetTrack_DragEnter;
+            track.DragOver += FleetTrack_DragOver;
+            track.DragLeave += FleetTrack_DragLeave;
+            track.Drop += FleetTrack_Drop;
             for (var hour = 0; hour < 24; hour++)
             {
                 var separator = new Border
@@ -434,106 +449,9 @@ public partial class MainWindow : Window
                 track.Children.Add(separator);
             }
 
-            if (fleetAssignment is not null)
-            {
-                var selectedDay = FleetServiceDatePicker.SelectedDate?.Date ?? DateTime.Today;
-                DateTime scheduleStart = selectedDay.AddHours(0);
-                DateTime scheduleEnd = selectedDay.AddHours(24);
-                if (TryParseLocalDateTime(fleetAssignment.Assignment.StartTime, out var parsedStart))
-                    scheduleStart = parsedStart;
-                if (TryParseLocalDateTime(fleetAssignment.Assignment.EndTime, out var parsedEnd))
-                    scheduleEnd = parsedEnd;
-
-                var visibleStart = scheduleStart < selectedDay ? selectedDay : scheduleStart;
-                var visibleEnd = scheduleEnd > selectedDay.AddHours(24)
-                    ? selectedDay.AddHours(24)
-                    : scheduleEnd;
-                if (visibleEnd <= visibleStart)
-                {
-                    visibleStart = selectedDay;
-                    visibleEnd = selectedDay.AddHours(24);
-                }
-
-                var timelineStart = (visibleStart - selectedDay).TotalMinutes;
-                var timelineLength = (visibleEnd - visibleStart).TotalMinutes;
-                var left = timelineStart / 1440d * 1920d;
-                var width = Math.Max(40d, timelineLength / 1440d * 1920d);
-                var conflict = plan.CapacityConflicts.Any(item =>
-                    item.AssignmentId == fleetAssignment.Assignment.Id);
-                var stopText = fleetAssignment.Assignment.Stops.Count == 0
-                    ? "No scheduled stops"
-                    : string.Join("  |  ", fleetAssignment.Assignment.Stops
-                        .OrderBy(stop => stop.ArrivalTime)
-                        .Select(stop =>
-                        {
-                            var marker = stop.Kind == ScheduleStopKind.Entry
-                                ? "IN"
-                                : stop.Kind == ScheduleStopKind.Exit
-                                    ? "OUT"
-                                    : stop.Kind == ScheduleStopKind.EntryExit
-                                        ? "IN/OUT"
-                                        : "";
-                            return $"{marker} {stop.Code} {stop.Name}".Trim();
-                        }));
-                var block = new Border
-                {
-                    Width = width - 4,
-                    Height = 56,
-                    Padding = new Thickness(6, 3, 6, 3),
-                    Background = conflict ? Brushes.MistyRose : Brushes.LightSteelBlue,
-                    BorderBrush = conflict ? Brushes.Red : Brushes.SteelBlue,
-                    BorderThickness = new Thickness(conflict ? 2 : 1),
-                    VerticalAlignment = VerticalAlignment.Stretch,
-                    Child = new TextBlock
-                    {
-                        Text = $"{visibleStart:HH:mm}-{visibleEnd:HH:mm}  {fleetAssignment.Vehicle.Code}\n{stopText}",
-                        VerticalAlignment = VerticalAlignment.Center,
-                        TextTrimming = TextTrimming.CharacterEllipsis
-                    }
-                };
-                Canvas.SetLeft(block, left + 2);
-                Canvas.SetTop(block, 8);
-                track.Children.Add(block);
-
-                foreach (var interruption in fleetAssignment.Assignment.Interruptions)
-                {
-                    if (!TryParseLocalDateTime(interruption.StartTime, out var interruptionStart) ||
-                        !TryParseLocalDateTime(interruption.EndTime, out var interruptionEnd))
-                        continue;
-                    var interruptionVisibleStart = interruptionStart < selectedDay
-                        ? selectedDay
-                        : interruptionStart;
-                    var interruptionVisibleEnd = interruptionEnd > selectedDay.AddHours(24)
-                        ? selectedDay.AddHours(24)
-                        : interruptionEnd;
-                    if (interruptionVisibleEnd <= interruptionVisibleStart)
-                        continue;
-                    var interruptionLeft =
-                        (interruptionVisibleStart - selectedDay).TotalMinutes / 1440d * 1920d;
-                    var interruptionWidth = Math.Max(
-                        8d,
-                        (interruptionVisibleEnd - interruptionVisibleStart).TotalMinutes / 1440d * 1920d);
-                    var interruptionBlock = new Border
-                    {
-                        Width = interruptionWidth,
-                        Height = 10,
-                        Background = Brushes.OrangeRed,
-                        BorderBrush = Brushes.DarkRed,
-                        BorderThickness = new Thickness(1),
-                        ToolTip = interruption.Reason,
-                        Child = new TextBlock
-                        {
-                            Text = interruption.Reason,
-                            FontSize = 9,
-                            Foreground = Brushes.White,
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        }
-                    };
-                    Canvas.SetLeft(interruptionBlock, interruptionLeft);
-                    Canvas.SetTop(interruptionBlock, 62);
-                    track.Children.Add(interruptionBlock);
-                }
-            }
+            var selectedDay = FleetServiceDatePicker.SelectedDate?.Date ?? DateTime.Today;
+            foreach (var fleetAssignment in driverAssignments)
+                AddFleetAssignmentBlock(track, fleetAssignment, plan, selectedDay);
 
             Grid.SetRow(track, rowIndex);
             Grid.SetColumn(track, 1);
@@ -550,6 +468,519 @@ public partial class MainWindow : Window
             });
             AddFleetHeaderCell("No drivers available.", 1, 0);
         }
+    }
+
+    private void AddFleetAssignmentBlock(
+        Canvas track,
+        FleetAssignment fleetAssignment,
+        DailyFleetPlan plan,
+        DateTime selectedDay)
+    {
+        var assignment = fleetAssignment.Assignment;
+        DateTime scheduleStart = selectedDay;
+        DateTime scheduleEnd = selectedDay.AddDays(1);
+        var hasStartTime = TryParseLocalDateTime(assignment.StartTime, out var parsedStart);
+        var hasEndTime = TryParseLocalDateTime(assignment.EndTime, out var parsedEnd);
+        var hasScheduleTimes = hasStartTime && hasEndTime;
+        if (hasScheduleTimes)
+        {
+            scheduleStart = parsedStart;
+            scheduleEnd = parsedEnd;
+        }
+
+        var visibleStart = scheduleStart < selectedDay ? selectedDay : scheduleStart;
+        var visibleEnd = scheduleEnd > selectedDay.AddDays(1)
+            ? selectedDay.AddDays(1)
+            : scheduleEnd;
+        if (visibleEnd <= visibleStart)
+        {
+            visibleStart = selectedDay;
+            visibleEnd = selectedDay.AddDays(1);
+        }
+
+        var left = (visibleStart - selectedDay).TotalMinutes / 1440d * track.Width;
+        var width = (visibleEnd - visibleStart).TotalMinutes / 1440d * track.Width;
+        var conflict = plan.CapacityConflicts.Any(item =>
+            item.AssignmentId == assignment.Id);
+        var stopText = assignment.Stops.Count == 0
+            ? "No scheduled stops"
+            : string.Join("  |  ", assignment.Stops
+                .OrderBy(stop => stop.ArrivalTime)
+                .Select(stop =>
+                {
+                    var marker = stop.Kind == ScheduleStopKind.Entry
+                        ? "IN"
+                        : stop.Kind == ScheduleStopKind.Exit
+                            ? "OUT"
+                            : stop.Kind == ScheduleStopKind.EntryExit
+                                ? "IN/OUT"
+                                : "";
+                    return $"{marker} {stop.Code} {stop.Name}".Trim();
+                }));
+        var block = new Border
+        {
+            Width = Math.Max(8, width - 4),
+            Height = 56,
+            Padding = new Thickness(6, 3, 6, 3),
+            Background = conflict ? Brushes.MistyRose : Brushes.LightSteelBlue,
+            BorderBrush = conflict ? Brushes.Red : Brushes.SteelBlue,
+            BorderThickness = new Thickness(conflict ? 2 : 1),
+            VerticalAlignment = VerticalAlignment.Stretch,
+            ToolTip = hasScheduleTimes
+                ? "Drag the middle to move. Drag the start or end edge to resize in 15-minute increments."
+                : "This assignment has no schedule times; drag it to another driver to reassign it.",
+            Child = new TextBlock
+            {
+                Text = $"{visibleStart:HH:mm}-{visibleEnd:HH:mm}  {fleetAssignment.Vehicle.Code}\n{stopText}",
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            }
+        };
+        Canvas.SetLeft(block, left + 2);
+        Canvas.SetTop(block, 8);
+        block.Tag = new FleetDragState(
+            assignment.Clone(),
+            left + 2,
+            block.Width,
+            hasScheduleTimes,
+            hasScheduleTimes && scheduleStart >= selectedDay &&
+            scheduleStart < selectedDay.AddDays(1),
+            hasScheduleTimes && scheduleEnd > selectedDay &&
+            scheduleEnd <= selectedDay.AddDays(1),
+            FleetDragMode.Move,
+            0);
+        block.PreviewMouseLeftButtonDown += FleetAssignmentBlock_MouseLeftButtonDown;
+        block.MouseMove += FleetAssignmentBlock_MouseMove;
+        block.PreviewMouseLeftButtonUp += FleetAssignmentBlock_MouseLeftButtonUp;
+        track.Children.Add(block);
+
+        foreach (var interruption in assignment.Interruptions)
+        {
+            if (!TryParseLocalDateTime(interruption.StartTime, out var interruptionStart) ||
+                !TryParseLocalDateTime(interruption.EndTime, out var interruptionEnd))
+                continue;
+            var interruptionVisibleStart = interruptionStart < selectedDay
+                ? selectedDay
+                : interruptionStart;
+            var interruptionVisibleEnd = interruptionEnd > selectedDay.AddDays(1)
+                ? selectedDay.AddDays(1)
+                : interruptionEnd;
+            if (interruptionVisibleEnd <= interruptionVisibleStart)
+                continue;
+            var interruptionLeft =
+                (interruptionVisibleStart - selectedDay).TotalMinutes / 1440d * track.Width;
+            var interruptionWidth = Math.Max(
+                8d,
+                (interruptionVisibleEnd - interruptionVisibleStart).TotalMinutes / 1440d * track.Width);
+            var interruptionBlock = new Border
+            {
+                Width = interruptionWidth,
+                Height = 10,
+                Background = Brushes.OrangeRed,
+                BorderBrush = Brushes.DarkRed,
+                BorderThickness = new Thickness(1),
+                ToolTip = interruption.Reason,
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = interruption.Reason,
+                    FontSize = 9,
+                    Foreground = Brushes.White,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            };
+            Canvas.SetLeft(interruptionBlock, interruptionLeft);
+            Canvas.SetTop(interruptionBlock, 62);
+            track.Children.Add(interruptionBlock);
+        }
+    }
+
+    private void FleetAssignmentBlock_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_isFleetEditInProgress || sender is not Border block ||
+            block.Tag is not FleetDragState state ||
+            block.Parent is not Canvas track)
+            return;
+
+        var blockPoint = e.GetPosition(block);
+        var mode = GetFleetDragMode(state, blockPoint.X, block.ActualWidth);
+        _fleetDragStartPoint = blockPoint;
+        var pointer = e.GetPosition(track);
+        _activeFleetDrag = state with
+        {
+            Mode = mode,
+            GrabOffsetX = pointer.X - state.OriginalLeft
+        };
+        block.CaptureMouse();
+    }
+
+    private void FleetAssignmentBlock_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (sender is not Border block)
+            return;
+
+        if (_activeFleetDrag is not FleetDragState state ||
+            e.LeftButton != MouseButtonState.Pressed)
+        {
+            if (block.Tag is FleetDragState hoverState)
+            {
+                var point = e.GetPosition(block);
+                block.Cursor = GetFleetDragMode(hoverState, point.X, block.ActualWidth) switch
+                {
+                    FleetDragMode.ResizeStart or FleetDragMode.ResizeEnd => Cursors.SizeWE,
+                    _ => Cursors.SizeAll
+                };
+            }
+            return;
+        }
+
+        var current = e.GetPosition(block);
+        if (Math.Abs(current.X - _fleetDragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(current.Y - _fleetDragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        block.ReleaseMouseCapture();
+        block.Opacity = 0.55;
+        var data = new DataObject();
+        data.SetData(typeof(FleetDragState), state);
+        try
+        {
+            DragDrop.DoDragDrop(block, data, DragDropEffects.Move);
+        }
+        finally
+        {
+            block.Opacity = 1;
+            _activeFleetDrag = null;
+        }
+    }
+
+    private static FleetDragMode GetFleetDragMode(
+        FleetDragState state,
+        double pointerX,
+        double blockWidth)
+    {
+        var nearStart = state.CanResizeStart && pointerX <= FleetResizeHandleWidth;
+        var nearEnd = state.CanResizeEnd && pointerX >= blockWidth - FleetResizeHandleWidth;
+        if (nearStart && nearEnd)
+            return pointerX <= blockWidth / 2
+                ? FleetDragMode.ResizeStart
+                : FleetDragMode.ResizeEnd;
+        if (nearStart)
+            return FleetDragMode.ResizeStart;
+        if (nearEnd)
+            return FleetDragMode.ResizeEnd;
+        return FleetDragMode.Move;
+    }
+
+    private void FleetAssignmentBlock_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Border block && block.IsMouseCaptured)
+            block.ReleaseMouseCapture();
+        _activeFleetDrag = null;
+    }
+
+    private void FleetTrack_DragEnter(object sender, DragEventArgs e)
+    {
+        if (sender is Canvas track && IsFleetDropAllowed(e))
+            track.Background = Brushes.Honeydew;
+    }
+
+    private void FleetTrack_DragOver(object sender, DragEventArgs e)
+    {
+        if (sender is not Canvas track ||
+            !IsFleetDropAllowed(e) ||
+            e.Data.GetData(typeof(FleetDragState)) is not FleetDragState state)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        var pointer = e.GetPosition(track);
+        if (pointer.X < 0 || pointer.X > track.Width)
+        {
+            RemoveFleetDropPreview(track);
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        track.Background = Brushes.Honeydew;
+        var preview = GetFleetDropPreview(track, state.BlockWidth);
+        if (state.Mode == FleetDragMode.Move)
+        {
+            var proposedLeft = pointer.X - state.GrabOffsetX;
+            var snappedDelta = FleetScheduleEditor.SnapDelta(proposedLeft - state.OriginalLeft);
+            Canvas.SetLeft(preview, state.OriginalLeft + snappedDelta / 1440d * track.Width);
+        }
+        else if (track.Tag is int targetDriverId &&
+                 targetDriverId == state.Assignment.DriverId &&
+                 FleetServiceDatePicker.SelectedDate is DateTime selectedDate &&
+                 TryGetFleetResizeBounds(state, selectedDate.Date, pointer.X, track.Width,
+                     out var resizeLeft, out var resizeWidth, out _))
+        {
+            Canvas.SetLeft(preview, resizeLeft);
+            preview.Width = resizeWidth;
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+            return;
+        }
+        else
+        {
+            RemoveFleetDropPreview(track);
+            track.Background = Brushes.MistyRose;
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+            return;
+        }
+
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    private void FleetTrack_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is not Canvas track)
+            return;
+
+        var pointer = e.GetPosition(track);
+        if (pointer.X >= 0 && pointer.X <= track.Width &&
+            pointer.Y >= 0 && pointer.Y <= track.Height)
+            return;
+
+        track.Background = Brushes.Transparent;
+        RemoveFleetDropPreview(track);
+    }
+
+    private async void FleetTrack_Drop(object sender, DragEventArgs e)
+    {
+        if (sender is not Canvas track)
+            return;
+
+        track.Background = Brushes.Transparent;
+        RemoveFleetDropPreview(track);
+        if (_isFleetEditInProgress ||
+            track.Tag is not int targetDriverId ||
+            e.Data.GetData(typeof(FleetDragState)) is not FleetDragState state ||
+            FleetServiceDatePicker.SelectedDate is not DateTime selectedDate)
+            return;
+
+        var pointer = e.GetPosition(track);
+        if (pointer.X < 0 || pointer.X > track.Width)
+        {
+            DetailsText.Text = "Drop the assignment within a driver's 24-hour timeline.";
+            return;
+        }
+
+        var updated = state.Assignment.Clone();
+        if (state.Mode == FleetDragMode.Move)
+        {
+            var proposedLeft = pointer.X - state.GrabOffsetX;
+            var deltaMinutes = FleetScheduleEditor.SnapDelta(proposedLeft - state.OriginalLeft);
+            if (!state.HasScheduleTimes && deltaMinutes != 0)
+            {
+                DetailsText.Text = "This assignment has no schedule times and can only be moved to another driver.";
+                return;
+            }
+
+            if (targetDriverId == state.Assignment.DriverId && deltaMinutes == 0)
+                return;
+
+            updated.DriverId = targetDriverId;
+            if (deltaMinutes != 0 &&
+                !FleetScheduleEditor.TryShiftTimes(updated, deltaMinutes, out var error))
+            {
+                DetailsText.Text = error;
+                return;
+            }
+            if (deltaMinutes != 0 &&
+                TryParseLocalDateTime(updated.StartTime, out var movedStart) &&
+                TryParseLocalDateTime(updated.EndTime, out var movedEnd) &&
+                (movedEnd <= selectedDate.Date ||
+                 movedStart >= selectedDate.Date.AddDays(1)))
+            {
+                DetailsText.Text =
+                    "Keep the moved schedule within the selected day; its end may still cross midnight.";
+                return;
+            }
+        }
+        else
+        {
+            if (targetDriverId != state.Assignment.DriverId)
+            {
+                DetailsText.Text = "Resize an assignment on its current driver's row.";
+                return;
+            }
+
+            if (!TryGetFleetResizeDelta(state, selectedDate.Date, pointer.X, track.Width,
+                    out var deltaMinutes, out var error))
+            {
+                DetailsText.Text = error;
+                return;
+            }
+            if (deltaMinutes == 0)
+                return;
+
+            var resizeStart = state.Mode == FleetDragMode.ResizeStart;
+            if (!TryGetFleetResizeBounds(state, selectedDate.Date, pointer.X, track.Width,
+                    out _, out _, out error))
+            {
+                DetailsText.Text = error;
+                return;
+            }
+            if (!FleetScheduleEditor.TryResize(updated, resizeStart, deltaMinutes, out error))
+            {
+                DetailsText.Text = error;
+                return;
+            }
+        }
+        if (_client is null)
+        {
+            DetailsText.Text = "The planning server is not connected.";
+            return;
+        }
+
+        _isFleetEditInProgress = true;
+        try
+        {
+            var saved = await ExecuteAsync("Saving fleet assignment...", async () =>
+            {
+                await _client.UpdateAssignmentAsync(updated);
+                StatusText.Text = "Fleet assignment saved";
+                DetailsText.Text = "Fleet assignment saved.";
+            });
+            await LoadDailyFleetPlanAsync(preserveDetails: true);
+            if (!saved)
+                StatusText.Text = "Fleet assignment was not changed";
+        }
+        finally
+        {
+            _isFleetEditInProgress = false;
+        }
+    }
+
+    private bool IsFleetDropAllowed(DragEventArgs e) =>
+        !_isFleetEditInProgress &&
+        e.Data.GetDataPresent(typeof(FleetDragState));
+
+    private static Border GetFleetDropPreview(Canvas track, double width)
+    {
+        var preview = track.Children
+            .OfType<Border>()
+            .FirstOrDefault(item => ReferenceEquals(item.Tag, FleetDropPreviewTag));
+        if (preview is not null)
+            return preview;
+
+        preview = new Border
+        {
+            Width = width,
+            Height = 56,
+            Background = Brushes.LightGreen,
+            BorderBrush = Brushes.SeaGreen,
+            BorderThickness = new Thickness(2),
+            Opacity = 0.65,
+            IsHitTestVisible = false,
+            Tag = FleetDropPreviewTag
+        };
+        Canvas.SetTop(preview, 8);
+        track.Children.Add(preview);
+        preview.Width = width;
+        return preview;
+    }
+
+    private static bool TryGetFleetResizeDelta(
+        FleetDragState state,
+        DateTime selectedDay,
+        double pointerX,
+        double trackWidth,
+        out int deltaMinutes,
+        out string error)
+    {
+        deltaMinutes = 0;
+        if (!state.HasScheduleTimes ||
+            !TryParseLocalDateTime(
+                state.Mode == FleetDragMode.ResizeStart
+                    ? state.Assignment.StartTime
+                    : state.Assignment.EndTime,
+                out var originalEndpoint))
+        {
+            error = "The assignment has no valid schedule endpoint to resize.";
+            return false;
+        }
+
+        var newEndpointMinutes = FleetScheduleEditor.SnapTimelineMinute(pointerX, trackWidth);
+        var newEndpoint = selectedDay.AddMinutes(newEndpointMinutes);
+        if ((state.Mode == FleetDragMode.ResizeStart &&
+             newEndpoint >= selectedDay.AddDays(1)) ||
+            (state.Mode == FleetDragMode.ResizeEnd &&
+             newEndpoint <= selectedDay))
+        {
+            error = "The resized endpoint must remain within the selected day's timeline.";
+            return false;
+        }
+
+        deltaMinutes = (int)(newEndpoint - originalEndpoint).TotalMinutes;
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryGetFleetResizeBounds(
+        FleetDragState state,
+        DateTime selectedDay,
+        double pointerX,
+        double trackWidth,
+        out double left,
+        out double width,
+        out string error)
+    {
+        left = state.OriginalLeft;
+        width = state.BlockWidth;
+        if (!TryGetFleetResizeDelta(state, selectedDay, pointerX, trackWidth,
+                out var deltaMinutes, out error))
+            return false;
+
+        if (!TryParseLocalDateTime(state.Assignment.StartTime, out var start) ||
+            !TryParseLocalDateTime(state.Assignment.EndTime, out var end))
+        {
+            error = "The assignment has invalid schedule times and cannot be resized.";
+            return false;
+        }
+
+        if (state.Mode == FleetDragMode.ResizeStart)
+            start = start.AddMinutes(deltaMinutes);
+        else
+            end = end.AddMinutes(deltaMinutes);
+        if (end <= start)
+        {
+            error = "The assignment must have a positive duration.";
+            return false;
+        }
+
+        var dayStart = selectedDay;
+        var dayEnd = selectedDay.AddDays(1);
+        var visibleStart = start < dayStart ? dayStart : start;
+        var visibleEnd = end > dayEnd ? dayEnd : end;
+        if (visibleEnd <= visibleStart)
+        {
+            error = "The resized assignment must overlap the selected day's timeline.";
+            return false;
+        }
+
+        left = (visibleStart - dayStart).TotalMinutes / 1440d * trackWidth + 2;
+        width = Math.Max(
+            1,
+            (visibleEnd - visibleStart).TotalMinutes / 1440d * trackWidth - 4);
+        error = string.Empty;
+        return true;
+    }
+
+    private static void RemoveFleetDropPreview(Canvas track)
+    {
+        foreach (var preview in track.Children
+                     .OfType<Border>()
+                     .Where(item => ReferenceEquals(item.Tag, FleetDropPreviewTag))
+                     .ToList())
+            track.Children.Remove(preview);
     }
 
     private void AddFleetHeaderCell(string text, int row, int column)
@@ -1270,6 +1701,23 @@ public partial class MainWindow : Window
             CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeLocal,
             out result);
+    }
+
+    private sealed record FleetDragState(
+        PlanningAssignment Assignment,
+        double OriginalLeft,
+        double BlockWidth,
+        bool HasScheduleTimes,
+        bool CanResizeStart,
+        bool CanResizeEnd,
+        FleetDragMode Mode,
+        double GrabOffsetX);
+
+    private enum FleetDragMode
+    {
+        Move,
+        ResizeStart,
+        ResizeEnd
     }
 }
 
