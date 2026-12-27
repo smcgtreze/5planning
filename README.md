@@ -39,6 +39,12 @@ schedule intervals fixed and is subject to server validation. Resize handles
 are available only for endpoints visible within the selected day's 24-hour
 axis. Use the Traffic plan assignment form as a non-drag alternative.
 
+## Screenshots
+<img width="1677" height="990" alt="5Planning- Vehicles" src="https://github.com/user-attachments/assets/f27902d0-0480-4580-8946-cb4739c13962" />
+<img width="1677" height="990" alt="5Planning- TrafficPlan" src="https://github.com/user-attachments/assets/e89580c0-8d80-4ac2-9cc5-cf2a5cc845d4" />
+<img width="1677" height="992" alt="5Planning- Drivers" src="https://github.com/user-attachments/assets/fee08455-c693-4fcd-b2ba-bcf620b7d462" />
+<img width="1677" height="987" alt="5Planning- DailyFleet" src="https://github.com/user-attachments/assets/5e26c7cb-17f7-4b15-9164-5df1dd460449" />
+
 ## Run the WPF client
 
 On Windows with the .NET 10 SDK:
